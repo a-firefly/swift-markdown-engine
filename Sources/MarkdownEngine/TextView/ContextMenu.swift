@@ -352,7 +352,7 @@ extension NativeTextViewWrapper.Coordinator {
             return
         }
 
-        wrapSelection(with: "`")
+        wrapSelectionAsInlineCode()
     }
 
     @objc func didMarkdownBlockquote(_ sender: Any?) {
@@ -501,6 +501,44 @@ extension NativeTextViewWrapper.Coordinator {
             let newRange = NSRange(location: range.location + leadingWS + marker.count, length: core.count)
             tv.setSelectedRange(newRange)
         }
+    }
+
+    /// CommonMark allows a code span to use a longer backtick run when the
+    /// content itself contains backticks. Pick the shortest safe delimiter so
+    /// the selected source remains one AST token.
+    private func wrapSelectionAsInlineCode() {
+        guard let tv = textView else { return }
+        let range = tv.selectedRange()
+        let original = (tv.string as NSString).substring(with: range)
+        let marker = inlineCodeMarker(for: original)
+        let padding = original.hasPrefix("`") || original.hasSuffix("`") ? " " : ""
+        let replacement = marker + padding + original + padding + marker
+
+        if tv.shouldChangeText(in: range, replacementString: replacement) {
+            tv.replaceCharacters(in: range, with: replacement)
+            tv.didChangeText()
+            let selectionLocation = range.location
+                + (marker as NSString).length
+                + (padding as NSString).length
+            tv.setSelectedRange(NSRange(
+                location: selectionLocation,
+                length: (original as NSString).length
+            ))
+        }
+    }
+
+    private func inlineCodeMarker(for content: String) -> String {
+        var longestRun = 0
+        var currentRun = 0
+        for character in content {
+            if character == "`" {
+                currentRun += 1
+                longestRun = max(longestRun, currentRun)
+            } else {
+                currentRun = 0
+            }
+        }
+        return String(repeating: "`", count: max(1, longestRun + 1))
     }
 }
 

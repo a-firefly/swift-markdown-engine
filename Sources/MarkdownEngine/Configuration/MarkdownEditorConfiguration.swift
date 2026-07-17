@@ -264,11 +264,28 @@ public struct CodeBlockStyle: Sendable {
 
 /// Styling for inline `` `code` `` spans.
 public struct InlineCodeStyle: Sendable {
-    /// Inline-code reuses the code block font size scale by default.
+    /// Font size as a fraction of the document base font size when no absolute
+    /// size is configured.
     public var fontSizeScale: CGFloat
+    /// Optional absolute font size. Embedders with fixed typography can use
+    /// this without coupling inline code to the document base size.
+    public var fontSize: CGFloat?
+    /// Optional inline-code text color. nil preserves the surrounding color.
+    public var foregroundColor: NSColor?
+    /// Optional inline-code background. nil uses the syntax highlighter's
+    /// historical code background.
+    public var backgroundColor: NSColor?
 
-    public init(fontSizeScale: CGFloat = 0.85) {
+    public init(
+        fontSizeScale: CGFloat = 0.85,
+        fontSize: CGFloat? = nil,
+        foregroundColor: NSColor? = nil,
+        backgroundColor: NSColor? = nil
+    ) {
         self.fontSizeScale = fontSizeScale
+        self.fontSize = fontSize
+        self.foregroundColor = foregroundColor
+        self.backgroundColor = backgroundColor
     }
 
     public static let `default` = InlineCodeStyle()

@@ -234,6 +234,32 @@ struct FormattingActionTests {
         #expect(tv.string == "call fn() here")
     }
 
+    @Test func inlineCodeWrapsCurrentWordAndPreservesCursor() {
+        let tv = apply(initialText: "hello world", selection: NSRange(location: 2, length: 0)) {
+            $0.didMarkdownInlineCode(nil)
+        }
+        #expect(tv.string == "`hello` world")
+        #expect(tv.selectedRange().location == 3)
+    }
+
+    @Test func inlineCodeInsertsEmptyMarkers() {
+        let tv = apply(initialText: "hello  world", selection: NSRange(location: 6, length: 0)) {
+            $0.didMarkdownInlineCode(nil)
+        }
+        #expect(tv.string == "hello `` world")
+        #expect(tv.selectedRange().location == 7)
+    }
+
+    @Test func inlineCodeUsesLongerDelimiterWhenSelectionContainsBacktick() {
+        let tv = apply(initialText: "a`b", selection: NSRange(location: 0, length: 3)) {
+            $0.didMarkdownInlineCode(nil)
+        }
+        #expect(tv.string == "``a`b``")
+        #expect(tv.selectedRange() == NSRange(location: 2, length: 3))
+        let token = MarkdownTokenizer.parseTokensViaAST(in: tv.string).first { $0.kind == .inlineCode }
+        #expect(token?.contentRange == NSRange(location: 2, length: 3))
+    }
+
     // MARK: - Blockquote
 
     @Test func blockquoteAddsPrefix() {

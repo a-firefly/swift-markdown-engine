@@ -76,6 +76,7 @@ public struct MdnoteTheme: Sendable {
 public struct MdnoteMetrics: Sendable {
     public var bodyFontSize: CGFloat
     public var bodyLineHeight: CGFloat
+    public var inlineCodeFontSize: CGFloat
     public var headingFontSizes: [CGFloat]
     public var headingLineHeights: [CGFloat]
     public var headingTopSpacingEm: [CGFloat]
@@ -84,6 +85,7 @@ public struct MdnoteMetrics: Sendable {
     public init(
         bodyFontSize: CGFloat = 15,
         bodyLineHeight: CGFloat = 27,
+        inlineCodeFontSize: CGFloat = 14,
         headingFontSizes: [CGFloat] = [34, 28, 24, 20, 18, 16],
         headingLineHeights: [CGFloat] = [68, 56, 48, 40, 36, 32],
         headingTopSpacingEm: [CGFloat] = [0, 0, 0, 0, 0, 0],
@@ -91,6 +93,7 @@ public struct MdnoteMetrics: Sendable {
     ) {
         self.bodyFontSize = bodyFontSize
         self.bodyLineHeight = bodyLineHeight
+        self.inlineCodeFontSize = inlineCodeFontSize
         self.headingFontSizes = headingFontSizes
         self.headingLineHeights = headingLineHeights
         self.headingTopSpacingEm = headingTopSpacingEm
@@ -103,6 +106,7 @@ public struct MdnoteMetrics: Sendable {
 /// mdnote 首批迁移所需的编辑行为。后续输入能力继续在此扩展，而不是散落到应用层。
 public struct MdnoteBehavior: Sendable {
     public var hiddenMarkerFontSize: CGFloat
+    public var inlineCodeMarkerAlpha: CGFloat
     public var autoClosePairsEnabled: Bool
     public var rawSourceMode: Bool
     public var caretHeightPolicy: CaretHeightPolicy
@@ -110,12 +114,14 @@ public struct MdnoteBehavior: Sendable {
 
     public init(
         hiddenMarkerFontSize: CGFloat = 0.1,
+        inlineCodeMarkerAlpha: CGFloat = 0,
         autoClosePairsEnabled: Bool = false,
         rawSourceMode: Bool = false,
         caretHeightPolicy: CaretHeightPolicy = .fontSize,
         textVerticalAlignment: TextVerticalAlignment = .centered
     ) {
         self.hiddenMarkerFontSize = hiddenMarkerFontSize
+        self.inlineCodeMarkerAlpha = inlineCodeMarkerAlpha
         self.autoClosePairsEnabled = autoClosePairsEnabled
         self.rawSourceMode = rawSourceMode
         self.caretHeightPolicy = caretHeightPolicy
@@ -150,7 +156,15 @@ public struct MdnoteStyleSheet: Sendable {
         MarkdownEditorConfiguration(
             theme: theme.editorTheme,
             services: services,
-            markers: MarkerStyle(hiddenMarkerFontSize: behavior.hiddenMarkerFontSize),
+            markers: MarkerStyle(
+                hiddenMarkerFontSize: behavior.hiddenMarkerFontSize,
+                inlineCodeMarkerAlpha: behavior.inlineCodeMarkerAlpha
+            ),
+            inlineCode: InlineCodeStyle(
+                fontSize: metrics.inlineCodeFontSize,
+                foregroundColor: theme.inlineCodeText,
+                backgroundColor: theme.inlineCodeBackground
+            ),
             lists: ListStyle(autoClosePairsEnabled: behavior.autoClosePairsEnabled),
             headings: HeadingStyle(
                 fontSizes: metrics.headingFontSizes,

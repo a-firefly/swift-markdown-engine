@@ -36,9 +36,13 @@ enum MarkdownASTStyler {
         let baseLineHeight = ceil(baseFont.ascender - baseFont.descender + baseFont.leading)
         let baseParagraphSpacing = ceil(baseLineHeight * configuration.paragraph.spacingFactor)
         let codeFontSize = round(fontSize * configuration.codeBlock.fontSizeScale)
+        let inlineCodeFontSize = configuration.inlineCode.fontSize
+            ?? round(fontSize * configuration.inlineCode.fontSizeScale)
         let hiddenSize = configuration.markers.hiddenMarkerFontSize
         let ns = text as NSString
         let codeFont = configuration.services.syntaxHighlighter.codeFont(size: codeFontSize)
+        let inlineCodeFont = configuration.services.syntaxHighlighter.codeFont(size: inlineCodeFontSize)
+        let syntaxBackground = configuration.services.syntaxHighlighter.backgroundColor()
         let codeLineHeight = ceil(codeFont.ascender - codeFont.descender + codeFont.leading)
         let codePara = NSMutableParagraphStyle()
         codePara.lineBreakMode = .byCharWrapping
@@ -57,8 +61,11 @@ enum MarkdownASTStyler {
             baseLineHeight: baseLineHeight,
             baseParagraphSpacing: baseParagraphSpacing,
             codeFont: codeFont,
-            codeBackground: configuration.services.syntaxHighlighter.backgroundColor(),
+            codeBackground: syntaxBackground,
             codeParagraphStyle: codePara,
+            inlineCodeFont: inlineCodeFont,
+            inlineCodeForeground: configuration.inlineCode.foregroundColor,
+            inlineCodeBackground: configuration.inlineCode.backgroundColor ?? syntaxBackground,
             inlineMarkerFont: NSFont(name: fontName, size: hiddenSize) ?? .systemFont(ofSize: hiddenSize),
             caret: caretLocation,
             config: configuration,
@@ -310,6 +317,9 @@ enum MarkdownASTStyler {
         let codeFont: NSFont
         let codeBackground: NSColor
         let codeParagraphStyle: NSParagraphStyle
+        let inlineCodeFont: NSFont
+        let inlineCodeForeground: NSColor?
+        let inlineCodeBackground: NSColor
         let inlineMarkerFont: NSFont
         let caret: Int
         let config: MarkdownEditorConfiguration
@@ -575,12 +585,22 @@ enum MarkdownASTStyler {
                 styleInlines(node.children, font: font, ctx: ctx, into: &attrs)
 
             case .code(let range, let contentRange):
-                attrs.append((contentRange, [.font: ctx.codeFont, .backgroundColor: ctx.codeBackground]))
+                var contentAttributes: [NSAttributedString.Key: Any] = [
+                    .font: ctx.inlineCodeFont,
+                    .backgroundColor: ctx.inlineCodeBackground,
+                ]
+                if let foregroundColor = ctx.inlineCodeForeground {
+                    contentAttributes[.foregroundColor] = foregroundColor
+                }
+                attrs.append((contentRange, contentAttributes))
                 // Suppress spell-check underlines on inline `code` spans (markers + content).
                 attrs.append((range, [.spellingState: 0]))
+                let inactiveMarkerColor: NSColor = ctx.config.markers.inlineCodeMarkerAlpha == 0
+                    ? .clear
+                    : ctx.theme.mutedText.withAlphaComponent(ctx.config.markers.inlineCodeMarkerAlpha)
                 let markerAttrs: [NSAttributedString.Key: Any] = ctx.isActive(range)
-                    ? [.foregroundColor: ctx.theme.mutedText, .font: ctx.codeFont]
-                    : [.foregroundColor: ctx.theme.mutedText.withAlphaComponent(ctx.config.markers.inlineCodeMarkerAlpha),
+                    ? [.foregroundColor: ctx.theme.mutedText, .font: ctx.inlineCodeFont]
+                    : [.foregroundColor: inactiveMarkerColor,
                        .font: ctx.inlineMarkerFont]
                 for marker in markers(of: range, content: contentRange) { attrs.append((marker, markerAttrs)) }
 

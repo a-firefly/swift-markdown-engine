@@ -426,6 +426,109 @@ struct MdnotePresentationTests {
         pasteboard.clearContents()
     }
 
+    @Test("mdnote inline code uses its AST ranges and dedicated visual style")
+    func inlineCodePresentationPipeline() throws {
+        let textColor = NSColor.systemPink
+        let backgroundColor = NSColor.systemGray.withAlphaComponent(0.2)
+        let source = "before `code` after"
+        let styleSheet = MdnoteStyleSheet(theme: MdnoteTheme(
+            inlineCodeText: textColor,
+            inlineCodeBackground: backgroundColor
+        ))
+        let token = try #require(
+            MarkdownTokenizer.parseTokensViaAST(in: source).first { $0.kind == .inlineCode }
+        )
+
+        #expect(token.range == NSRange(location: 7, length: 6))
+        #expect(token.contentRange == NSRange(location: 8, length: 4))
+        #expect(token.markerRanges == [NSRange(location: 7, length: 1), NSRange(location: 12, length: 1)])
+
+        let presentation = MarkdownPresentationResolver.resolve(
+            text: source,
+            fontName: fontName,
+            fontSize: styleSheet.metrics.bodyFontSize,
+            caretLocation: 0,
+            wikiLinkIDProvider: { _ in nil },
+            scopedRanges: nil,
+            precomputedBlocks: nil,
+            configuration: styleSheet.editorConfiguration()
+        )
+        let codeFont = try #require(effectiveFont(in: presentation.styledRanges, at: 8))
+
+        #expect(codeFont.pointSize == 14)
+        #expect(codeFont.fontDescriptor.symbolicTraits.contains(.monoSpace))
+        #expect(effectiveColor(in: presentation.styledRanges, at: 8) == textColor)
+        #expect(effectiveBackgroundColor(in: presentation.styledRanges, at: 8) == backgroundColor)
+        for markerLocation in [7, 12] {
+            #expect(effectiveFont(in: presentation.styledRanges, at: markerLocation)?.pointSize == styleSheet.behavior.hiddenMarkerFontSize)
+            #expect(effectiveColor(in: presentation.styledRanges, at: markerLocation) == .clear)
+        }
+        #expect(source == "before `code` after")
+    }
+
+    @Test("caret inside mdnote inline code reveals markers at inline code font size")
+    func inlineCodeActiveMarkerPresentation() {
+        let markerColor = NSColor.systemPurple
+        let source = "`code`"
+        let styleSheet = MdnoteStyleSheet(theme: MdnoteTheme(syntaxMarker: markerColor))
+        let presentation = MarkdownPresentationResolver.resolve(
+            text: source,
+            fontName: fontName,
+            fontSize: styleSheet.metrics.bodyFontSize,
+            caretLocation: 3,
+            wikiLinkIDProvider: { _ in nil },
+            scopedRanges: nil,
+            precomputedBlocks: nil,
+            configuration: styleSheet.editorConfiguration()
+        )
+
+        for markerLocation in [0, 5] {
+            #expect(effectiveColor(in: presentation.styledRanges, at: markerLocation) == markerColor)
+            #expect(effectiveFont(in: presentation.styledRanges, at: markerLocation)?.pointSize == 14)
+        }
+    }
+
+    @Test("scoped mdnote inline code presentation stays inside edited paragraph")
+    func inlineCodeScopedPresentation() throws {
+        let source = "first\n\n`code` changed\n\nlast"
+        let nsSource = source as NSString
+        let contentRange = nsSource.range(of: "code")
+        let scope = nsSource.paragraphRange(for: contentRange)
+        let styleSheet = MdnoteStyleSheet.default
+        let presentation = MarkdownPresentationResolver.resolve(
+            text: source,
+            fontName: fontName,
+            fontSize: styleSheet.metrics.bodyFontSize,
+            caretLocation: NSMaxRange(scope),
+            wikiLinkIDProvider: { _ in nil },
+            scopedRanges: [scope],
+            precomputedBlocks: nil,
+            configuration: styleSheet.editorConfiguration()
+        )
+        let font = try #require(effectiveFont(in: presentation.styledRanges, at: contentRange.location))
+
+        #expect(font.pointSize == 14)
+        #expect(font.fontDescriptor.symbolicTraits.contains(.monoSpace))
+        #expect(presentation.invalidatedRanges == [scope])
+        #expect(presentation.styledRanges.allSatisfy { NSIntersectionRange($0.range, scope).length > 0 })
+    }
+
+    @MainActor
+    @Test("copying mdnote inline code preserves source and emits code HTML")
+    func inlineCodeCopyFidelity() throws {
+        let source = "before `code` after"
+        let pasteboard = NSPasteboard(name: .init("MdnotePresentationTests.\(UUID().uuidString)"))
+
+        MarkdownPasteboardWriter.write(markdown: source, to: pasteboard)
+
+        #expect(pasteboard.string(forType: .string) == source)
+        #expect(pasteboard.string(forType: MarkdownPasteboardWriter.markdownType) == source)
+        let htmlData = try #require(pasteboard.data(forType: .html))
+        let html = try #require(String(data: htmlData, encoding: .utf8))
+        #expect(html.contains("<code>code</code>"))
+        pasteboard.clearContents()
+    }
+
     private func effectiveFont(in ranges: [StyledRange], at location: Int) -> NSFont? {
         ranges.reduce(nil) { result, styledRange in
             guard NSLocationInRange(location, styledRange.range),
@@ -450,6 +553,16 @@ struct MdnotePresentationTests {
         ranges.reduce(nil) { result, styledRange in
             guard NSLocationInRange(location, styledRange.range),
                   let color = styledRange.attributes[.foregroundColor] as? NSColor else {
+                return result
+            }
+            return color
+        }
+    }
+
+    private func effectiveBackgroundColor(in ranges: [StyledRange], at location: Int) -> NSColor? {
+        ranges.reduce(nil) { result, styledRange in
+            guard NSLocationInRange(location, styledRange.range),
+                  let color = styledRange.attributes[.backgroundColor] as? NSColor else {
                 return result
             }
             return color
