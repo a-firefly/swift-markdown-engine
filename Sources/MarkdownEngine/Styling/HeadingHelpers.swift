@@ -21,7 +21,7 @@ enum HeadingHelpers {
     ) -> CGFloat {
         if let headingToken = headings.first(where: { NSLocationInRange(token.contentRange.location, $0.contentRange) }) {
             let level = headingToken.markerRanges.first?.length ?? 1
-            return baseFont.pointSize * configuration.fontMultiplier(for: level)
+            return configuration.fontSize(for: level, baseFontSize: baseFont.pointSize)
         }
         return baseFont.pointSize
     }

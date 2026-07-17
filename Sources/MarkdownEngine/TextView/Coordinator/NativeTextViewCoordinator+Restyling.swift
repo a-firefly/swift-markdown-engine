@@ -56,11 +56,19 @@ extension NativeTextViewCoordinator {
             layoutBridge: layoutBridge,
             configuration: configuration
         )
-        let baseAttrs: [NSAttributedString.Key: Any] = [
+        let baseBaselineOffset = TextStylingService.centeredBaselineOffset(
+            font: baseFont,
+            lineHeight: paragraph.minimumLineHeight,
+            configuration: configuration
+        )
+        var baseAttrs: [NSAttributedString.Key: Any] = [
             .font: baseFont,
             .foregroundColor: configuration.theme.bodyText,
-            .paragraphStyle: paragraph
+            .paragraphStyle: paragraph,
         ]
+        if baseBaselineOffset != 0 {
+            baseAttrs[.baselineOffset] = baseBaselineOffset
+        }
         textView.textStorage?.beginEditing()
         textView.textStorage?.removeAttribute(.link, range: fullRange)
         textView.textStorage?.setAttributes(baseAttrs, range: fullRange)
@@ -107,6 +115,7 @@ extension NativeTextViewCoordinator {
         textView.typingAttributes = TextStylingService.makeBaseTypingAttributes(
             font: baseFont,
             paragraphStyle: paragraph,
+            baselineOffset: baseBaselineOffset,
             theme: configuration.theme
         )
 

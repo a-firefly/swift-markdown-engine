@@ -262,6 +262,24 @@ public final class NativeTextViewCoordinator: NSObject, NSTextViewDelegate {
         subscribeToAppearanceNotification()
     }
 
+    /// Refreshes bindings supplied by the current SwiftUI wrapper value.
+    ///
+    /// SwiftUI keeps a representable coordinator alive while `documentId`
+    /// changes. Without rebinding here, edits after a document switch keep
+    /// writing through the binding captured for the first document.
+    func updateBindings(
+        text: Binding<String>,
+        isWikiLinkActive: Binding<Bool>
+    ) {
+        _text = text
+        _isWikiLinkActive = isWikiLinkActive
+    }
+
+    /// Captures the edit transaction's destination before its async writeback.
+    func textBindingSnapshot() -> Binding<String> {
+        _text
+    }
+
     /// (Re)register the syntax-highlighter appearance observer; idempotent and unsubscribes on nil.
     private func subscribeToAppearanceNotification() {
         let target = configuration.services.syntaxHighlighter.appearanceDidChangeNotification
@@ -447,4 +465,3 @@ extension NSTextView {
         return boundingRect
     }
 }
-

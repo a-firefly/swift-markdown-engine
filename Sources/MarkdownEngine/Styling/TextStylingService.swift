@@ -14,13 +14,30 @@ struct TextStylingService {
     static func makeBaseTypingAttributes(
         font: NSFont,
         paragraphStyle: NSParagraphStyle,
+        baselineOffset: CGFloat = 0,
         theme: MarkdownEditorTheme = .default
     ) -> [NSAttributedString.Key: Any] {
-        [
+        var attributes: [NSAttributedString.Key: Any] = [
             .font: font,
             .foregroundColor: theme.bodyText,
-            .paragraphStyle: paragraphStyle
+            .paragraphStyle: paragraphStyle,
         ]
+        if baselineOffset != 0 {
+            attributes[.baselineOffset] = baselineOffset
+        }
+        return attributes
+    }
+
+    static func centeredBaselineOffset(
+        font: NSFont,
+        lineHeight: CGFloat,
+        configuration: MarkdownEditorConfiguration
+    ) -> CGFloat {
+        guard configuration.textVerticalAlignment == .centered else { return 0 }
+        // mdnote 的固定行高和紧凑光标都以字号为视觉高度基准。
+        // 使用 AppKit naturalLineHeight 会把 ascender/descender 额外空间再次计入，
+        // 导致实际字形仍然偏向行框底部。
+        return max(0, (lineHeight - font.pointSize) / 2)
     }
 
     static func makeBaseFontAndStyle(
@@ -32,7 +49,12 @@ struct TextStylingService {
         let baseFont = NSFont(name: fontName, size: fontSize) ?? NSFont.systemFont(ofSize: fontSize)
         let defaultLineHeight = layoutBridgeDefaultLineHeight(for: baseFont, using: layoutBridge)
         let paragraph = NSMutableParagraphStyle()
-        paragraph.minimumLineHeight = ceil(defaultLineHeight) + configuration.paragraph.lineHeightExtraSpacing
+        let lineHeight = configuration.paragraph.lineHeight
+            ?? ceil(defaultLineHeight) + configuration.paragraph.lineHeightExtraSpacing
+        paragraph.minimumLineHeight = lineHeight
+        if configuration.paragraph.lineHeight != nil {
+            paragraph.maximumLineHeight = lineHeight
+        }
         paragraph.lineSpacing = 0
         let baseParagraphSpacing = ceil(defaultLineHeight * configuration.paragraph.spacingFactor)
         paragraph.paragraphSpacing = baseParagraphSpacing
@@ -60,10 +82,16 @@ struct TextStylingService {
         configuration: MarkdownEditorConfiguration = .default
     ) {
         let paragraphs = normalize(paragraphCandidates)
+        let baseBaselineOffset = centeredBaselineOffset(
+            font: baseFont,
+            lineHeight: paragraphStyle.minimumLineHeight,
+            configuration: configuration
+        )
 
         textView.typingAttributes = makeBaseTypingAttributes(
             font: baseFont,
             paragraphStyle: paragraphStyle,
+            baselineOffset: baseBaselineOffset,
             theme: configuration.theme
         )
 
@@ -105,12 +133,16 @@ struct TextStylingService {
         }
         let spellMs = Double(DispatchTime.now().uptimeNanoseconds - spellT0) / 1_000_000
         let attrT0 = DispatchTime.now().uptimeNanoseconds
+        var baseAttributes: [NSAttributedString.Key: Any] = [
+            .font: baseFont,
+            .foregroundColor: configuration.theme.bodyText,
+            .paragraphStyle: paragraphStyle,
+        ]
+        if baseBaselineOffset != 0 {
+            baseAttributes[.baselineOffset] = baseBaselineOffset
+        }
         for paragraph in paragraphs {
-            textView.textStorage?.setAttributes([
-                .font: baseFont,
-                .foregroundColor: configuration.theme.bodyText,
-                .paragraphStyle: paragraphStyle
-            ], range: paragraph)
+            textView.textStorage?.setAttributes(baseAttributes, range: paragraph)
             textView.textStorage?.removeAttribute(.link, range: paragraph)
             for (range, attrs) in styledRanges where NSIntersectionRange(range, paragraph).length > 0 {
                 let clippedRange = NSIntersectionRange(range, paragraph)

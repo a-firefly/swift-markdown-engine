@@ -65,6 +65,16 @@ extension NativeTextViewCoordinator {
         result[.paragraphStyle] = baseParagraphStyle
         result[.font] = baseFont
         result[.foregroundColor] = configuration.theme.bodyText
+        let baselineOffset = TextStylingService.centeredBaselineOffset(
+            font: baseFont,
+            lineHeight: baseParagraphStyle.minimumLineHeight,
+            configuration: configuration
+        )
+        if baselineOffset == 0 {
+            result.removeValue(forKey: .baselineOffset)
+        } else {
+            result[.baselineOffset] = baselineOffset
+        }
         return result
     }
 
@@ -78,9 +88,13 @@ extension NativeTextViewCoordinator {
             guard !tv.hasMarkedText() else { return }
             if tv.string != lastSyncedText {
                 let rawText = tv.string
+                let targetBinding = textBindingSnapshot()
+                let editedDocumentId = documentId
                 DispatchQueue.main.async {
-                    self.lastSyncedText = rawText
-                    self.text = rawText
+                    if self.documentId == editedDocumentId {
+                        self.lastSyncedText = rawText
+                    }
+                    targetBinding.wrappedValue = rawText
                 }
             }
             if let bottomTextView = tv as? NativeTextView,
@@ -171,9 +185,13 @@ extension NativeTextViewCoordinator {
             }
 #endif
             if storageState.storage != self.lastSyncedText {
+                let targetBinding = textBindingSnapshot()
+                let editedDocumentId = documentId
                 DispatchQueue.main.async {
-                    self.lastSyncedText = storageState.storage
-                    self.text = storageState.storage
+                    if self.documentId == editedDocumentId {
+                        self.lastSyncedText = storageState.storage
+                    }
+                    targetBinding.wrappedValue = storageState.storage
                 }
             }
         }

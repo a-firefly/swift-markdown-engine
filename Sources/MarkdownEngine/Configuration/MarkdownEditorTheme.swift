@@ -30,6 +30,8 @@ public struct MarkdownEditorTheme: Sendable {
 
     /// Foreground color for plain body text and the typing caret.
     public var bodyText: NSColor
+    /// Foreground color for H1-H6 content.
+    public var headingText: NSColor
     /// Foreground color for de-emphasized text and most syntax markers.
     /// Defaults to `secondaryLabelColor` so it tracks the system style.
     public var mutedText: NSColor
@@ -83,6 +85,7 @@ public struct MarkdownEditorTheme: Sendable {
 
     public init(
         bodyText: NSColor = .labelColor,
+        headingText: NSColor = .labelColor,
         mutedText: NSColor = .secondaryLabelColor,
         disabledText: NSColor = .tertiaryLabelColor,
         headingMarker: NSColor = .gray,
@@ -96,6 +99,7 @@ public struct MarkdownEditorTheme: Sendable {
         highlightColor: NSColor = .systemOrange.withAlphaComponent(0.4)
     ) {
         self.bodyText = bodyText
+        self.headingText = headingText
         self.mutedText = mutedText
         self.disabledText = disabledText
         self.headingMarker = headingMarker

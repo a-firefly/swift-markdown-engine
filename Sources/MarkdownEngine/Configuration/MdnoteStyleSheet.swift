@@ -1,0 +1,171 @@
+import AppKit
+import Foundation
+
+/// mdnote 的语义颜色。颜色与字体指标分离，因此切换主题不需要重新解析 Markdown。
+public struct MdnoteTheme: Sendable {
+    public var bodyText: NSColor
+    public var secondaryText: NSColor
+    public var syntaxMarker: NSColor
+    public var headingText: NSColor
+    public var headingMarker: NSColor
+    public var linkText: NSColor
+    public var inlineCodeText: NSColor
+    public var inlineCodeBackground: NSColor
+    public var codeBlockText: NSColor
+    public var codeBlockBackground: NSColor
+    public var blockquoteText: NSColor
+    public var blockquoteBar: NSColor
+    public var horizontalRule: NSColor
+    public var taskUncheckedBorder: NSColor
+    public var taskCheckedFill: NSColor
+    public var taskCheckedMark: NSColor
+    public var selectionAccent: NSColor
+
+    public init(
+        bodyText: NSColor = .labelColor,
+        secondaryText: NSColor = .secondaryLabelColor,
+        syntaxMarker: NSColor = .secondaryLabelColor,
+        headingText: NSColor = .labelColor,
+        headingMarker: NSColor = .secondaryLabelColor,
+        linkText: NSColor = .linkColor,
+        inlineCodeText: NSColor = .labelColor,
+        inlineCodeBackground: NSColor = .quaternaryLabelColor,
+        codeBlockText: NSColor = .labelColor,
+        codeBlockBackground: NSColor = .textBackgroundColor,
+        blockquoteText: NSColor = .secondaryLabelColor,
+        blockquoteBar: NSColor = .separatorColor,
+        horizontalRule: NSColor = .separatorColor,
+        taskUncheckedBorder: NSColor = .secondaryLabelColor,
+        taskCheckedFill: NSColor = .systemGreen,
+        taskCheckedMark: NSColor = .white,
+        selectionAccent: NSColor = .controlAccentColor
+    ) {
+        self.bodyText = bodyText
+        self.secondaryText = secondaryText
+        self.syntaxMarker = syntaxMarker
+        self.headingText = headingText
+        self.headingMarker = headingMarker
+        self.linkText = linkText
+        self.inlineCodeText = inlineCodeText
+        self.inlineCodeBackground = inlineCodeBackground
+        self.codeBlockText = codeBlockText
+        self.codeBlockBackground = codeBlockBackground
+        self.blockquoteText = blockquoteText
+        self.blockquoteBar = blockquoteBar
+        self.horizontalRule = horizontalRule
+        self.taskUncheckedBorder = taskUncheckedBorder
+        self.taskCheckedFill = taskCheckedFill
+        self.taskCheckedMark = taskCheckedMark
+        self.selectionAccent = selectionAccent
+    }
+
+    public static let `default` = MdnoteTheme()
+
+    var editorTheme: MarkdownEditorTheme {
+        MarkdownEditorTheme(
+            bodyText: bodyText,
+            headingText: headingText,
+            mutedText: syntaxMarker,
+            headingMarker: headingMarker,
+            link: linkText
+        )
+    }
+}
+
+/// mdnote 的排版指标，使用绝对 point 值保持 TextKit 1 版本的视觉规格。
+public struct MdnoteMetrics: Sendable {
+    public var bodyFontSize: CGFloat
+    public var bodyLineHeight: CGFloat
+    public var headingFontSizes: [CGFloat]
+    public var headingLineHeights: [CGFloat]
+    public var headingTopSpacingEm: [CGFloat]
+    public var paragraphSpacingFactor: CGFloat
+
+    public init(
+        bodyFontSize: CGFloat = 15,
+        bodyLineHeight: CGFloat = 27,
+        headingFontSizes: [CGFloat] = [34, 28, 24, 20, 18, 16],
+        headingLineHeights: [CGFloat] = [68, 56, 48, 40, 36, 32],
+        headingTopSpacingEm: [CGFloat] = [0, 0, 0, 0, 0, 0],
+        paragraphSpacingFactor: CGFloat = 0
+    ) {
+        self.bodyFontSize = bodyFontSize
+        self.bodyLineHeight = bodyLineHeight
+        self.headingFontSizes = headingFontSizes
+        self.headingLineHeights = headingLineHeights
+        self.headingTopSpacingEm = headingTopSpacingEm
+        self.paragraphSpacingFactor = paragraphSpacingFactor
+    }
+
+    public static let `default` = MdnoteMetrics()
+}
+
+/// mdnote 首批迁移所需的编辑行为。后续输入能力继续在此扩展，而不是散落到应用层。
+public struct MdnoteBehavior: Sendable {
+    public var hiddenMarkerFontSize: CGFloat
+    public var autoClosePairsEnabled: Bool
+    public var rawSourceMode: Bool
+    public var caretHeightPolicy: CaretHeightPolicy
+    public var textVerticalAlignment: TextVerticalAlignment
+
+    public init(
+        hiddenMarkerFontSize: CGFloat = 0.1,
+        autoClosePairsEnabled: Bool = false,
+        rawSourceMode: Bool = false,
+        caretHeightPolicy: CaretHeightPolicy = .fontSize,
+        textVerticalAlignment: TextVerticalAlignment = .centered
+    ) {
+        self.hiddenMarkerFontSize = hiddenMarkerFontSize
+        self.autoClosePairsEnabled = autoClosePairsEnabled
+        self.rawSourceMode = rawSourceMode
+        self.caretHeightPolicy = caretHeightPolicy
+        self.textVerticalAlignment = textVerticalAlignment
+    }
+
+    public static let `default` = MdnoteBehavior()
+}
+
+/// mdnote 可控的 Presentation 配置入口。
+public struct MdnoteStyleSheet: Sendable {
+    public var theme: MdnoteTheme
+    public var metrics: MdnoteMetrics
+    public var behavior: MdnoteBehavior
+
+    public init(
+        theme: MdnoteTheme = .default,
+        metrics: MdnoteMetrics = .default,
+        behavior: MdnoteBehavior = .default
+    ) {
+        self.theme = theme
+        self.metrics = metrics
+        self.behavior = behavior
+    }
+
+    public static let `default` = MdnoteStyleSheet()
+
+    public func editorConfiguration(
+        services: MarkdownEditorServices = .default,
+        extensions: [any MarkdownExtension] = []
+    ) -> MarkdownEditorConfiguration {
+        MarkdownEditorConfiguration(
+            theme: theme.editorTheme,
+            services: services,
+            markers: MarkerStyle(hiddenMarkerFontSize: behavior.hiddenMarkerFontSize),
+            lists: ListStyle(autoClosePairsEnabled: behavior.autoClosePairsEnabled),
+            headings: HeadingStyle(
+                fontSizes: metrics.headingFontSizes,
+                lineHeights: metrics.headingLineHeights,
+                topSpacingEm: metrics.headingTopSpacingEm
+            ),
+            paragraph: ParagraphStyle(
+                spacingFactor: metrics.paragraphSpacingFactor,
+                lineHeightExtraSpacing: 0,
+                lineHeight: metrics.bodyLineHeight
+            ),
+            caret: CaretStyle(heightPolicy: behavior.caretHeightPolicy),
+            textVerticalAlignment: behavior.textVerticalAlignment,
+            rawSourceMode: behavior.rawSourceMode,
+            extensions: extensions
+        )
+    }
+}

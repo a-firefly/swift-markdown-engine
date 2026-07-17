@@ -167,12 +167,17 @@ enum MarkdownStyler {
         var result: [StyledRange] = []
         // AST-native styler handles everything but NSImage rendering (incl. the composition fixes).
         let astT0 = DispatchTime.now().uptimeNanoseconds
-        result += MarkdownASTStyler.styleAttributes(
-            text: text, fontName: fontName, fontSize: fontSize,
-            caretLocation: caretLocation, wikiLinkIDProvider: wikiLinkIDProvider,
-            scopedRanges: scopedRanges, precomputedBlocks: precomputedBlocks,
+        let presentation = MarkdownPresentationResolver.resolve(
+            text: text,
+            fontName: fontName,
+            fontSize: fontSize,
+            caretLocation: caretLocation,
+            wikiLinkIDProvider: wikiLinkIDProvider,
+            scopedRanges: scopedRanges,
+            precomputedBlocks: precomputedBlocks,
             configuration: configuration
         )
+        result += presentation.styledRanges
         let astMs = Double(DispatchTime.now().uptimeNanoseconds - astT0) / 1_000_000
         // NSImage rendering reuses the existing, proven machinery.
         let imgT0 = DispatchTime.now().uptimeNanoseconds

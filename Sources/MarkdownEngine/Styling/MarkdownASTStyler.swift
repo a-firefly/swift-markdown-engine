@@ -344,18 +344,34 @@ enum MarkdownASTStyler {
             styleInlines(inlines, font: font, ctx: ctx, into: &attrs)
 
         case .heading(let level, let range, let markers, let inlines):
-            let multiplier = ctx.config.headings.fontMultiplier(for: level)
-            let headingBase = NSFont(name: ctx.fontName, size: ctx.baseFont.pointSize * multiplier)
-                ?? .systemFont(ofSize: ctx.baseFont.pointSize * multiplier)
+            let fontSize = ctx.config.headings.fontSize(
+                for: level,
+                baseFontSize: ctx.baseFont.pointSize
+            )
+            let headingBase = NSFont(name: ctx.fontName, size: fontSize)
+                ?? .systemFont(ofSize: fontSize)
             let headingFont = adding(.bold, to: headingBase)
-            let lineHeight = ceil(headingFont.ascender - headingFont.descender + headingFont.leading) + 1
+            let naturalLineHeight = ceil(headingFont.ascender - headingFont.descender + headingFont.leading) + 1
+            let lineHeight = ctx.config.headings.lineHeight(for: level, fallback: naturalLineHeight)
             let headingPara = NSMutableParagraphStyle()
             headingPara.minimumLineHeight = lineHeight
             headingPara.maximumLineHeight = lineHeight
             headingPara.paragraphSpacingBefore = headingFont.pointSize * ctx.config.headings.topSpacingEm(for: level)
             headingPara.paragraphSpacing = ctx.baseParagraphSpacing
+            let baselineOffset = TextStylingService.centeredBaselineOffset(
+                font: headingFont,
+                lineHeight: lineHeight,
+                configuration: ctx.config
+            )
             attrs.append((ctx.ns.paragraphRange(for: range), [.paragraphStyle: headingPara]))
-            attrs.append((range, [.font: headingFont]))
+            var headingAttributes: [NSAttributedString.Key: Any] = [
+                .font: headingFont,
+                .foregroundColor: ctx.theme.headingText,
+            ]
+            if baselineOffset != 0 {
+                headingAttributes[.baselineOffset] = baselineOffset
+            }
+            attrs.append((range, headingAttributes))
             for marker in markers {
                 attrs.append((marker, [.foregroundColor: ctx.theme.headingMarker]))
             }

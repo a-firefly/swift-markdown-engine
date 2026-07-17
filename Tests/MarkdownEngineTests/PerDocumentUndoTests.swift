@@ -64,4 +64,31 @@ struct PerDocumentUndoTests {
         c.undoManagers["A"] = populatedManager()
         #expect(c.invalidateUndoIfContentDiverged(for: "A", incomingText: "x") == false)
     }
+
+    @Test("Text writeback follows the active document binding after a switch")
+    func textBindingFollowsDocumentSwitch() {
+        var documentA = "A"
+        var documentB = "B"
+        let bindingA = Binding(
+            get: { documentA },
+            set: { documentA = $0 }
+        )
+        let bindingB = Binding(
+            get: { documentB },
+            set: { documentB = $0 }
+        )
+        let c = NativeTextViewCoordinator(
+            text: bindingA, fontName: "SF Pro", fontSize: 16,
+            isWikiLinkActive: .constant(false), onLinkClick: nil, onInlineSelectionChange: nil
+        )
+
+        // An already queued edit must retain its original destination.
+        let editForA = c.textBindingSnapshot()
+        c.updateBindings(text: bindingB, isWikiLinkActive: .constant(false))
+        editForA.wrappedValue = "edited A"
+        c.text = "edited B"
+
+        #expect(documentA == "edited A")
+        #expect(documentB == "edited B")
+    }
 }

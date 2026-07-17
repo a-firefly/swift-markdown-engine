@@ -39,6 +39,8 @@ public struct MarkdownEditorConfiguration: Sendable {
     public var blockquote: BlockquoteStyle
     public var link: LinkStyle
     public var paragraph: ParagraphStyle
+    public var caret: CaretStyle
+    public var textVerticalAlignment: TextVerticalAlignment
     public var overscroll: OverscrollPolicy
     public var dragSelection: DragSelectionPolicy
     public var safeAreaInsets: SafeAreaInsets
@@ -88,6 +90,8 @@ public struct MarkdownEditorConfiguration: Sendable {
         blockquote: BlockquoteStyle = .default,
         link: LinkStyle = .default,
         paragraph: ParagraphStyle = .default,
+        caret: CaretStyle = .default,
+        textVerticalAlignment: TextVerticalAlignment = .system,
         overscroll: OverscrollPolicy = .default,
         dragSelection: DragSelectionPolicy = .default,
         safeAreaInsets: SafeAreaInsets = .default,
@@ -112,6 +116,8 @@ public struct MarkdownEditorConfiguration: Sendable {
         self.blockquote = blockquote
         self.link = link
         self.paragraph = paragraph
+        self.caret = caret
+        self.textVerticalAlignment = textVerticalAlignment
         self.overscroll = overscroll
         self.dragSelection = dragSelection
         self.safeAreaInsets = safeAreaInsets
@@ -309,14 +315,24 @@ public struct ListStyle: Sendable {
 public struct HeadingStyle: Sendable {
     /// Font-size multiplier per heading level (1...6).
     public var fontMultipliers: [CGFloat]
+    /// Optional exact font sizes per heading level. When present, these take
+    /// precedence over `fontMultipliers` so an embedder can preserve a fixed
+    /// typography scale regardless of the body font size.
+    public var fontSizes: [CGFloat]?
+    /// Optional exact line heights per heading level.
+    public var lineHeights: [CGFloat]?
     /// Top spacing in `em` units per heading level (1...6).
     public var topSpacingEm: [CGFloat]
 
     public init(
         fontMultipliers: [CGFloat] = [2.0, 1.5, 1.17, 1.0, 0.83, 0.67],
+        fontSizes: [CGFloat]? = nil,
+        lineHeights: [CGFloat]? = nil,
         topSpacingEm: [CGFloat] = [0.35, 0.30, 0.25, 0.20, 0.15, 0.10]
     ) {
         self.fontMultipliers = fontMultipliers
+        self.fontSizes = fontSizes
+        self.lineHeights = lineHeights
         self.topSpacingEm = topSpacingEm
     }
 
@@ -328,6 +344,23 @@ public struct HeadingStyle: Sendable {
     public func topSpacingEm(for level: Int) -> CGFloat {
         let index = max(1, min(level, topSpacingEm.count)) - 1
         return topSpacingEm[index]
+    }
+
+    public func fontSize(for level: Int, baseFontSize: CGFloat) -> CGFloat {
+        if let value = value(at: level, in: fontSizes) {
+            return value
+        }
+        return baseFontSize * fontMultiplier(for: level)
+    }
+
+    public func lineHeight(for level: Int, fallback: CGFloat) -> CGFloat {
+        value(at: level, in: lineHeights) ?? fallback
+    }
+
+    private func value(at level: Int, in values: [CGFloat]?) -> CGFloat? {
+        guard let values, !values.isEmpty else { return nil }
+        let index = max(1, min(level, values.count)) - 1
+        return values[index]
     }
 
     public static let `default` = HeadingStyle()
@@ -446,13 +479,46 @@ public struct ParagraphStyle: Sendable {
     public var spacingFactor: CGFloat
     /// Extra height (points) added to the default paragraph line height.
     public var lineHeightExtraSpacing: CGFloat
+    /// Optional exact body line height. When nil, the engine derives the line
+    /// height from the selected font plus `lineHeightExtraSpacing`.
+    public var lineHeight: CGFloat?
 
-    public init(spacingFactor: CGFloat = 0.3, lineHeightExtraSpacing: CGFloat = 2) {
+    public init(
+        spacingFactor: CGFloat = 0.3,
+        lineHeightExtraSpacing: CGFloat = 2,
+        lineHeight: CGFloat? = nil
+    ) {
         self.spacingFactor = spacingFactor
         self.lineHeightExtraSpacing = lineHeightExtraSpacing
+        self.lineHeight = lineHeight
     }
 
     public static let `default` = ParagraphStyle()
+}
+
+// MARK: - Caret and line-box alignment
+
+/// Controls whether the insertion indicator follows AppKit's line-fragment
+/// height or the effective font size at the insertion location.
+public enum CaretHeightPolicy: Sendable, Equatable {
+    case system
+    case fontSize
+}
+
+public struct CaretStyle: Sendable {
+    public var heightPolicy: CaretHeightPolicy
+
+    public init(heightPolicy: CaretHeightPolicy = .system) {
+        self.heightPolicy = heightPolicy
+    }
+
+    public static let `default` = CaretStyle()
+}
+
+/// Vertical placement of glyphs inside an explicitly taller line box.
+public enum TextVerticalAlignment: Sendable, Equatable {
+    case system
+    case centered
 }
 
 // MARK: - Bottom overscroll
