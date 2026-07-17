@@ -119,6 +119,108 @@ struct MdnotePresentationTests {
         #expect(presentation.invalidatedRanges == [NSRange(location: 0, length: (source as NSString).length)])
     }
 
+    @Test("mdnote bold uses AST ranges and hides inactive markers without changing source")
+    func boldPresentationPipeline() throws {
+        let source = "before **bold** after"
+        let expectedTokenRange = NSRange(location: 7, length: 8)
+        let expectedContentRange = NSRange(location: 9, length: 4)
+        let expectedMarkers = [
+            NSRange(location: 7, length: 2),
+            NSRange(location: 13, length: 2),
+        ]
+        let token = try #require(
+            MarkdownTokenizer.parseTokensViaAST(in: source).first { $0.kind == .bold }
+        )
+
+        #expect(token.range == expectedTokenRange)
+        #expect(token.contentRange == expectedContentRange)
+        #expect(token.markerRanges == expectedMarkers)
+
+        let styleSheet = MdnoteStyleSheet.default
+        let presentation = MarkdownPresentationResolver.resolve(
+            text: source,
+            fontName: fontName,
+            fontSize: styleSheet.metrics.bodyFontSize,
+            caretLocation: 0,
+            wikiLinkIDProvider: { _ in nil },
+            scopedRanges: nil,
+            precomputedBlocks: nil,
+            configuration: styleSheet.editorConfiguration()
+        )
+        let contentFont = try #require(effectiveFont(in: presentation.styledRanges, at: expectedContentRange.location))
+
+        #expect(contentFont.pointSize == styleSheet.metrics.bodyFontSize)
+        #expect(contentFont.fontDescriptor.symbolicTraits.contains(.bold))
+        for marker in expectedMarkers {
+            #expect(effectiveFont(in: presentation.styledRanges, at: marker.location)?.pointSize == styleSheet.behavior.hiddenMarkerFontSize)
+            #expect(effectiveColor(in: presentation.styledRanges, at: marker.location) == .clear)
+            #expect(effectiveKern(in: presentation.styledRanges, at: marker.location) == -styleSheet.behavior.hiddenMarkerFontSize)
+        }
+        #expect(source == "before **bold** after")
+    }
+
+    @Test("caret inside mdnote bold reveals markers with the configured syntax color")
+    func boldActiveMarkerPresentation() {
+        let markerColor = NSColor.systemPurple
+        let source = "**bold**"
+        let styleSheet = MdnoteStyleSheet(theme: MdnoteTheme(syntaxMarker: markerColor))
+        let presentation = MarkdownPresentationResolver.resolve(
+            text: source,
+            fontName: fontName,
+            fontSize: styleSheet.metrics.bodyFontSize,
+            caretLocation: 4,
+            wikiLinkIDProvider: { _ in nil },
+            scopedRanges: nil,
+            precomputedBlocks: nil,
+            configuration: styleSheet.editorConfiguration()
+        )
+
+        for markerLocation in [0, 1, 6, 7] {
+            #expect(effectiveColor(in: presentation.styledRanges, at: markerLocation) == markerColor)
+            #expect(effectiveFont(in: presentation.styledRanges, at: markerLocation)?.pointSize != styleSheet.behavior.hiddenMarkerFontSize)
+        }
+    }
+
+    @Test("scoped mdnote bold presentation invalidates only the edited paragraph")
+    func boldScopedPresentation() throws {
+        let source = "first\n\n**bold** changed\n\nlast"
+        let nsSource = source as NSString
+        let scope = nsSource.paragraphRange(for: nsSource.range(of: "bold"))
+        let styleSheet = MdnoteStyleSheet.default
+        let presentation = MarkdownPresentationResolver.resolve(
+            text: source,
+            fontName: fontName,
+            fontSize: styleSheet.metrics.bodyFontSize,
+            caretLocation: NSMaxRange(scope),
+            wikiLinkIDProvider: { _ in nil },
+            scopedRanges: [scope],
+            precomputedBlocks: nil,
+            configuration: styleSheet.editorConfiguration()
+        )
+        let boldLocation = nsSource.range(of: "bold").location
+        let font = try #require(effectiveFont(in: presentation.styledRanges, at: boldLocation))
+
+        #expect(font.fontDescriptor.symbolicTraits.contains(.bold))
+        #expect(presentation.invalidatedRanges == [scope])
+        #expect(presentation.styledRanges.allSatisfy { NSIntersectionRange($0.range, scope).length > 0 })
+    }
+
+    @MainActor
+    @Test("copying mdnote bold preserves raw markdown and emits semantic HTML")
+    func boldCopyFidelity() throws {
+        let source = "before **bold** after"
+        let pasteboard = NSPasteboard(name: .init("MdnotePresentationTests.\(UUID().uuidString)"))
+
+        MarkdownPasteboardWriter.write(markdown: source, to: pasteboard)
+
+        #expect(pasteboard.string(forType: .string) == source)
+        #expect(pasteboard.string(forType: MarkdownPasteboardWriter.markdownType) == source)
+        let htmlData = try #require(pasteboard.data(forType: .html))
+        let html = try #require(String(data: htmlData, encoding: .utf8))
+        #expect(html.contains("<strong>bold</strong>"))
+        pasteboard.clearContents()
+    }
+
     private func effectiveFont(in ranges: [StyledRange], at location: Int) -> NSFont? {
         ranges.reduce(nil) { result, styledRange in
             guard NSLocationInRange(location, styledRange.range),
@@ -156,6 +258,16 @@ struct MdnotePresentationTests {
                 return result
             }
             return offset
+        }
+    }
+
+    private func effectiveKern(in ranges: [StyledRange], at location: Int) -> CGFloat? {
+        ranges.reduce(nil) { result, styledRange in
+            guard NSLocationInRange(location, styledRange.range),
+                  let kern = styledRange.attributes[.kern] as? CGFloat else {
+                return result
+            }
+            return kern
         }
     }
 }

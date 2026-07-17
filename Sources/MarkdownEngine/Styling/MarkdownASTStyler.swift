@@ -688,7 +688,11 @@ enum MarkdownASTStyler {
 
     private static func shrink(_ markers: [NSRange], ctx: Ctx, into attrs: inout [StyledRange]) {
         for marker in markers {
-            attrs.append((marker, [.font: ctx.inlineMarkerFont, .kern: -ctx.inlineMarkerFont.pointSize]))
+            attrs.append((marker, [
+                .font: ctx.inlineMarkerFont,
+                .foregroundColor: NSColor.clear,
+                .kern: -ctx.inlineMarkerFont.pointSize,
+            ]))
         }
     }
 
