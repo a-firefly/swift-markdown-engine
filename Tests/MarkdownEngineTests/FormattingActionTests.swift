@@ -162,6 +162,38 @@ struct FormattingActionTests {
         #expect(tv.selectedRange() == NSRange(location: 7, length: 5))
     }
 
+    // MARK: - Bold italic composition
+
+    @Test func italicAppliedToBoldComposesBoldItalic() {
+        let tv = apply(initialText: "**both**", selection: NSRange(location: 2, length: 4)) {
+            $0.didMarkdownItalic(nil)
+        }
+        #expect(tv.string == "***both***")
+        #expect(tv.selectedRange() == NSRange(location: 3, length: 4))
+        #expect(MarkdownTokenizer.parseTokensViaAST(in: tv.string).contains { $0.kind == .boldItalic })
+    }
+
+    @Test func boldAppliedToItalicComposesBoldItalic() {
+        let tv = apply(initialText: "*both*", selection: NSRange(location: 1, length: 4)) {
+            $0.didMarkdownBold(nil)
+        }
+        #expect(tv.string == "***both***")
+        #expect(tv.selectedRange() == NSRange(location: 3, length: 4))
+        #expect(MarkdownTokenizer.parseTokensViaAST(in: tv.string).contains { $0.kind == .boldItalic })
+    }
+
+    @Test func underscoreBoldItalicDowngradePreservesMarkerFamily() {
+        let removeBold = apply(initialText: "___both___", selection: NSRange(location: 3, length: 4)) {
+            $0.didMarkdownBold(nil)
+        }
+        #expect(removeBold.string == "_both_")
+
+        let removeItalic = apply(initialText: "___both___", selection: NSRange(location: 3, length: 4)) {
+            $0.didMarkdownItalic(nil)
+        }
+        #expect(removeItalic.string == "__both__")
+    }
+
     // MARK: - Strikethrough
 
     @Test func strikethroughWrapsSelection() {

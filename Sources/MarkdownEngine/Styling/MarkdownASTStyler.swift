@@ -535,7 +535,13 @@ enum MarkdownASTStyler {
 
     // MARK: - Inlines (composing)
 
-    private static func styleInlines(_ nodes: [InlineNode], font: NSFont, ctx: Ctx, into attrs: inout [StyledRange]) {
+    private static func styleInlines(
+        _ nodes: [InlineNode],
+        font: NSFont,
+        ctx: Ctx,
+        revealEmphasisMarkers: Bool = false,
+        into attrs: inout [StyledRange]
+    ) {
         for node in nodes {
             switch node {
             case .text:
@@ -544,10 +550,17 @@ enum MarkdownASTStyler {
             case .emphasis(let kind, let range, let markers, let children):
                 let composed = adding(traits(for: kind), to: font)
                 attrs.append((content(of: markers), [.font: composed]))
-                if ctx.isActive(range) {
+                let revealsMarkers = revealEmphasisMarkers || ctx.isActive(range)
+                if revealsMarkers {
                     for marker in markers { attrs.append((marker, [.foregroundColor: ctx.theme.mutedText])) }
                 }
-                styleInlines(children, font: composed, ctx: ctx, into: &attrs)
+                styleInlines(
+                    children,
+                    font: composed,
+                    ctx: ctx,
+                    revealEmphasisMarkers: revealsMarkers,
+                    into: &attrs
+                )
 
             case .ext(let node):
                 // Extension-contributed span: the extension supplies content

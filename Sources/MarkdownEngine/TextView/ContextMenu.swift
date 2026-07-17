@@ -144,6 +144,20 @@ extension NativeTextViewWrapper.Coordinator {
         }
     }
 
+    /// Preserve the source marker family when reducing bold-italic to one
+    /// remaining trait (`___text___` → `_text_` or `__text__`).
+    private func emphasisMarker(for token: MarkdownToken, count: Int, in text: String) -> String {
+        guard count > 0,
+              let markerRange = token.markerRanges.first,
+              markerRange.location != NSNotFound,
+              NSMaxRange(markerRange) <= (text as NSString).length else {
+            return String(repeating: "*", count: max(0, count))
+        }
+        let rawMarker = (text as NSString).substring(with: markerRange)
+        let markerCharacter = rawMarker.first == "_" ? "_" : "*"
+        return String(repeating: markerCharacter, count: count)
+    }
+
     func isSelectionHeading(level: Int, in nsText: NSString, range: NSRange) -> Bool {
         let lineRange = nsText.lineRange(for: range)
         let line = nsText.substring(with: lineRange)
@@ -228,7 +242,10 @@ extension NativeTextViewWrapper.Coordinator {
 
         if let token = enclosingBoldToken(for: range, in: tv.string) {
             // Toggle off: bold → plain, boldItalic → italic.
-            let (left, right) = token.kind == .boldItalic ? ("*", "*") : ("", "")
+            let remainingMarker = token.kind == .boldItalic
+                ? emphasisMarker(for: token, count: 1, in: tv.string)
+                : ""
+            let (left, right) = (remainingMarker, remainingMarker)
             unwrapToken(token, leftReplacement: left, rightReplacement: right)
             return
         }
@@ -253,7 +270,10 @@ extension NativeTextViewWrapper.Coordinator {
 
         if let token = enclosingItalicToken(for: range, in: tv.string) {
             // Toggle off: italic → plain, boldItalic → bold.
-            let (left, right) = token.kind == .boldItalic ? ("**", "**") : ("", "")
+            let remainingMarker = token.kind == .boldItalic
+                ? emphasisMarker(for: token, count: 2, in: tv.string)
+                : ""
+            let (left, right) = (remainingMarker, remainingMarker)
             unwrapToken(token, leftReplacement: left, rightReplacement: right)
             return
         }
