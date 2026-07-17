@@ -211,11 +211,35 @@ struct FormattingActionTests {
         #expect(tv.string == "hello ~~world~~")
     }
 
+    @Test func strikethroughWrapsCurrentWordAndPreservesCursor() {
+        let tv = apply(initialText: "hello world", selection: NSRange(location: 8, length: 0)) {
+            $0.didMarkdownStrikethrough(nil)
+        }
+        #expect(tv.string == "hello ~~world~~")
+        #expect(tv.selectedRange().location == 10)
+    }
+
+    @Test func strikethroughInsertsEmptyMarkers() {
+        let tv = apply(initialText: "hello  world", selection: NSRange(location: 6, length: 0)) {
+            $0.didMarkdownStrikethrough(nil)
+        }
+        #expect(tv.string == "hello ~~~~ world")
+        #expect(tv.selectedRange().location == 8)
+    }
+
     @Test func strikethroughTogglesOff() {
         let tv = apply(initialText: "~~text~~", selection: NSRange(location: 3, length: 4)) {
             $0.didMarkdownStrikethrough(nil)
         }
         #expect(tv.string == "text")
+    }
+
+    @Test func strikethroughTogglesOffByCursor() {
+        let tv = apply(initialText: "aa ~~gone~~ bb", selection: NSRange(location: 7, length: 0)) {
+            $0.didMarkdownStrikethrough(nil)
+        }
+        #expect(tv.string == "aa gone bb")
+        #expect(tv.selectedRange() == NSRange(location: 3, length: 4))
     }
 
     // MARK: - Inline code

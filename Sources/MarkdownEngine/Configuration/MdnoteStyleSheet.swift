@@ -67,7 +67,9 @@ public struct MdnoteTheme: Sendable {
             headingText: headingText,
             mutedText: syntaxMarker,
             headingMarker: headingMarker,
-            link: linkText
+            link: linkText,
+            strikethroughText: secondaryText,
+            strikethroughColor: secondaryText
         )
     }
 }

@@ -529,6 +529,129 @@ struct MdnotePresentationTests {
         pasteboard.clearContents()
     }
 
+    @Test("mdnote strikethrough uses extension AST ranges and secondary styling")
+    func strikethroughPresentationPipeline() throws {
+        let secondaryColor = NSColor.systemPurple
+        let source = "before ~~gone~~ after"
+        let styleSheet = MdnoteStyleSheet(theme: MdnoteTheme(secondaryText: secondaryColor))
+        let configuration = styleSheet.editorConfiguration(extensions: [StrikethroughExtension()])
+        let token = try #require(
+            MarkdownTokenizer.parseTokensViaAST(
+                in: source,
+                registry: configuration.extensionRegistry
+            ).first { $0.kind == .extensionSpan(StrikethroughExtension.identifier) }
+        )
+
+        #expect(token.range == NSRange(location: 7, length: 8))
+        #expect(token.contentRange == NSRange(location: 9, length: 4))
+        #expect(token.markerRanges == [NSRange(location: 7, length: 2), NSRange(location: 13, length: 2)])
+
+        let presentation = MarkdownPresentationResolver.resolve(
+            text: source,
+            fontName: fontName,
+            fontSize: styleSheet.metrics.bodyFontSize,
+            caretLocation: 0,
+            wikiLinkIDProvider: { _ in nil },
+            scopedRanges: nil,
+            precomputedBlocks: nil,
+            configuration: configuration
+        )
+
+        #expect(effectiveColor(in: presentation.styledRanges, at: 9) == secondaryColor)
+        #expect(effectiveStrikethroughStyle(in: presentation.styledRanges, at: 9) == NSUnderlineStyle.single.rawValue)
+        #expect(effectiveStrikethroughColor(in: presentation.styledRanges, at: 9) == secondaryColor)
+        for markerLocation in [7, 8, 13, 14] {
+            #expect(effectiveFont(in: presentation.styledRanges, at: markerLocation)?.pointSize == styleSheet.behavior.hiddenMarkerFontSize)
+            #expect(effectiveColor(in: presentation.styledRanges, at: markerLocation) == .clear)
+        }
+        #expect(source == "before ~~gone~~ after")
+    }
+
+    @Test("caret inside mdnote strikethrough reveals markers with syntax color")
+    func strikethroughActiveMarkerPresentation() {
+        let markerColor = NSColor.systemOrange
+        let source = "~~gone~~"
+        let styleSheet = MdnoteStyleSheet(theme: MdnoteTheme(syntaxMarker: markerColor))
+        let presentation = MarkdownPresentationResolver.resolve(
+            text: source,
+            fontName: fontName,
+            fontSize: styleSheet.metrics.bodyFontSize,
+            caretLocation: 4,
+            wikiLinkIDProvider: { _ in nil },
+            scopedRanges: nil,
+            precomputedBlocks: nil,
+            configuration: styleSheet.editorConfiguration(extensions: [StrikethroughExtension()])
+        )
+
+        for markerLocation in [0, 1, 6, 7] {
+            #expect(effectiveColor(in: presentation.styledRanges, at: markerLocation) == markerColor)
+            #expect(effectiveFont(in: presentation.styledRanges, at: markerLocation)?.pointSize != styleSheet.behavior.hiddenMarkerFontSize)
+        }
+    }
+
+    @Test("mdnote strikethrough composes with nested emphasis")
+    func strikethroughNestedEmphasisPresentation() throws {
+        let source = "~~**gone**~~"
+        let styleSheet = MdnoteStyleSheet.default
+        let presentation = MarkdownPresentationResolver.resolve(
+            text: source,
+            fontName: fontName,
+            fontSize: styleSheet.metrics.bodyFontSize,
+            caretLocation: 5,
+            wikiLinkIDProvider: { _ in nil },
+            scopedRanges: nil,
+            precomputedBlocks: nil,
+            configuration: styleSheet.editorConfiguration(extensions: [StrikethroughExtension()])
+        )
+        let font = try #require(effectiveFont(in: presentation.styledRanges, at: 4))
+
+        #expect(font.fontDescriptor.symbolicTraits.contains(.bold))
+        #expect(effectiveStrikethroughStyle(in: presentation.styledRanges, at: 4) == NSUnderlineStyle.single.rawValue)
+    }
+
+    @Test("scoped mdnote strikethrough presentation stays inside edited paragraph")
+    func strikethroughScopedPresentation() {
+        let source = "first\n\n~~gone~~ changed\n\nlast"
+        let nsSource = source as NSString
+        let contentRange = nsSource.range(of: "gone")
+        let scope = nsSource.paragraphRange(for: contentRange)
+        let styleSheet = MdnoteStyleSheet.default
+        let presentation = MarkdownPresentationResolver.resolve(
+            text: source,
+            fontName: fontName,
+            fontSize: styleSheet.metrics.bodyFontSize,
+            caretLocation: NSMaxRange(scope),
+            wikiLinkIDProvider: { _ in nil },
+            scopedRanges: [scope],
+            precomputedBlocks: nil,
+            configuration: styleSheet.editorConfiguration(extensions: [StrikethroughExtension()])
+        )
+
+        #expect(effectiveStrikethroughStyle(in: presentation.styledRanges, at: contentRange.location) == NSUnderlineStyle.single.rawValue)
+        #expect(presentation.invalidatedRanges == [scope])
+        #expect(presentation.styledRanges.allSatisfy { NSIntersectionRange($0.range, scope).length > 0 })
+    }
+
+    @MainActor
+    @Test("copying mdnote strikethrough preserves source and emits del HTML")
+    func strikethroughCopyFidelity() throws {
+        let source = "before ~~gone~~ after"
+        let pasteboard = NSPasteboard(name: .init("MdnotePresentationTests.\(UUID().uuidString)"))
+
+        MarkdownPasteboardWriter.write(
+            markdown: source,
+            to: pasteboard,
+            extensions: [StrikethroughExtension()]
+        )
+
+        #expect(pasteboard.string(forType: .string) == source)
+        #expect(pasteboard.string(forType: MarkdownPasteboardWriter.markdownType) == source)
+        let htmlData = try #require(pasteboard.data(forType: .html))
+        let html = try #require(String(data: htmlData, encoding: .utf8))
+        #expect(html.contains("<del>gone</del>"))
+        pasteboard.clearContents()
+    }
+
     private func effectiveFont(in ranges: [StyledRange], at location: Int) -> NSFont? {
         ranges.reduce(nil) { result, styledRange in
             guard NSLocationInRange(location, styledRange.range),
@@ -563,6 +686,26 @@ struct MdnotePresentationTests {
         ranges.reduce(nil) { result, styledRange in
             guard NSLocationInRange(location, styledRange.range),
                   let color = styledRange.attributes[.backgroundColor] as? NSColor else {
+                return result
+            }
+            return color
+        }
+    }
+
+    private func effectiveStrikethroughStyle(in ranges: [StyledRange], at location: Int) -> Int? {
+        ranges.reduce(nil) { result, styledRange in
+            guard NSLocationInRange(location, styledRange.range),
+                  let style = styledRange.attributes[.strikethroughStyle] as? Int else {
+                return result
+            }
+            return style
+        }
+    }
+
+    private func effectiveStrikethroughColor(in ranges: [StyledRange], at location: Int) -> NSColor? {
+        ranges.reduce(nil) { result, styledRange in
+            guard NSLocationInRange(location, styledRange.range),
+                  let color = styledRange.attributes[.strikethroughColor] as? NSColor else {
                 return result
             }
             return color

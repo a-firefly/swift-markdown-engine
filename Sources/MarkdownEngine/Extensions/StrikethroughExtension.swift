@@ -33,10 +33,14 @@ public struct StrikethroughExtension: MarkdownExtension {
     }
 
     public func contentAttributes(theme: MarkdownEditorTheme) -> [NSAttributedString.Key: Any] {
-        [
+        var attributes: [NSAttributedString.Key: Any] = [
             .strikethroughStyle: NSUnderlineStyle.single.rawValue,
             .strikethroughColor: theme.strikethroughColor,
         ]
+        if let foregroundColor = theme.strikethroughText {
+            attributes[.foregroundColor] = foregroundColor
+        }
+        return attributes
     }
 
     public func html(childrenHTML: String) -> String {

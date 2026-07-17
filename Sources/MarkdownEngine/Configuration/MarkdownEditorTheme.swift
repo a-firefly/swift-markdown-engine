@@ -72,6 +72,10 @@ public struct MarkdownEditorTheme: Sendable {
 
     // MARK: Strikethrough / decoration
 
+    /// Optional foreground color for explicit `~~strikethrough~~` content.
+    /// nil preserves the surrounding text color, matching the historical
+    /// engine behavior.
+    public var strikethroughText: NSColor?
     /// Stroke color used for strikethrough decorations
     /// (e.g. completed task list items, horizontal rules).
     public var strikethroughColor: NSColor
@@ -95,6 +99,7 @@ public struct MarkdownEditorTheme: Sendable {
         findCurrentMatchHighlight: NSColor = .systemYellow,
         latexLightModeText: NSColor = .black,
         latexDarkModeText: NSColor = .white,
+        strikethroughText: NSColor? = nil,
         strikethroughColor: NSColor = .labelColor,
         highlightColor: NSColor = .systemOrange.withAlphaComponent(0.4)
     ) {
@@ -109,6 +114,7 @@ public struct MarkdownEditorTheme: Sendable {
         self.findCurrentMatchHighlight = findCurrentMatchHighlight
         self.latexLightModeText = latexLightModeText
         self.latexDarkModeText = latexDarkModeText
+        self.strikethroughText = strikethroughText
         self.strikethroughColor = strikethroughColor
         self.highlightColor = highlightColor
     }
