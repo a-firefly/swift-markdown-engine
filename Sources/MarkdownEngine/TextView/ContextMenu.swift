@@ -35,16 +35,16 @@ extension NativeTextViewWrapper.Coordinator {
     /// Returns the smallest bold or boldItalic token that fully contains the selection, or nil when the selection isn't enclosed by emphasis with a bold trait.
     func enclosingBoldToken(for selection: NSRange, in text: String) -> MarkdownToken? {
         let tokens = parsedDocument(for: text).tokens
-        return tokens.first { token in
-            (token.kind == .bold || token.kind == .boldItalic) && tokenEncloses(token, selection: selection)
+        return smallestEnclosingToken(in: tokens, selection: selection) { token in
+            token.kind == .bold || token.kind == .boldItalic
         }
     }
 
     /// Returns the smallest italic or boldItalic token that fully contains the selection, or nil when the selection isn't enclosed by emphasis with an italic trait.
     func enclosingItalicToken(for selection: NSRange, in text: String) -> MarkdownToken? {
         let tokens = parsedDocument(for: text).tokens
-        return tokens.first { token in
-            (token.kind == .italic || token.kind == .boldItalic) && tokenEncloses(token, selection: selection)
+        return smallestEnclosingToken(in: tokens, selection: selection) { token in
+            token.kind == .italic || token.kind == .boldItalic
         }
     }
 
@@ -81,7 +81,26 @@ extension NativeTextViewWrapper.Coordinator {
     /// Returns the smallest token of `kind` that fully contains the selection, or nil.
     private func enclosingToken(of kind: MarkdownTokenKind, for selection: NSRange, in text: String) -> MarkdownToken? {
         let tokens = parsedDocument(for: text).tokens
-        return tokens.first { $0.kind == kind && tokenEncloses($0, selection: selection) }
+        return smallestEnclosingToken(in: tokens, selection: selection) {
+            $0.kind == kind
+        }
+    }
+
+    /// Inline AST tokens are emitted parent-first. Formatting commands must act
+    /// on the innermost matching node at the selection, not an enclosing parent.
+    private func smallestEnclosingToken(
+        in tokens: [MarkdownToken],
+        selection: NSRange,
+        matching predicate: (MarkdownToken) -> Bool
+    ) -> MarkdownToken? {
+        tokens.filter {
+            predicate($0) && self.tokenEncloses($0, selection: selection)
+        }.min { lhs, rhs in
+            if lhs.range.length != rhs.range.length {
+                return lhs.range.length < rhs.range.length
+            }
+            return lhs.range.location > rhs.range.location
+        }
     }
 
     /// Expands the given text location outward to the nearest alphanumeric

@@ -221,6 +221,109 @@ struct MdnotePresentationTests {
         pasteboard.clearContents()
     }
 
+    @Test("mdnote italic supports asterisk and underscore AST markers")
+    func italicPresentationPipeline() throws {
+        let styleSheet = MdnoteStyleSheet.default
+        for markerCharacter in ["*", "_"] {
+            let source = "before \(markerCharacter)italic\(markerCharacter) after"
+            let token = try #require(
+                MarkdownTokenizer.parseTokensViaAST(in: source).first { $0.kind == .italic }
+            )
+            let expectedMarkers = [
+                NSRange(location: 7, length: 1),
+                NSRange(location: 14, length: 1),
+            ]
+
+            #expect(token.range == NSRange(location: 7, length: 8))
+            #expect(token.contentRange == NSRange(location: 8, length: 6))
+            #expect(token.markerRanges == expectedMarkers)
+
+            let presentation = MarkdownPresentationResolver.resolve(
+                text: source,
+                fontName: fontName,
+                fontSize: styleSheet.metrics.bodyFontSize,
+                caretLocation: 0,
+                wikiLinkIDProvider: { _ in nil },
+                scopedRanges: nil,
+                precomputedBlocks: nil,
+                configuration: styleSheet.editorConfiguration()
+            )
+            let contentFont = try #require(effectiveFont(in: presentation.styledRanges, at: 8))
+
+            #expect(contentFont.pointSize == styleSheet.metrics.bodyFontSize)
+            #expect(contentFont.fontDescriptor.symbolicTraits.contains(.italic))
+            #expect(!contentFont.fontDescriptor.symbolicTraits.contains(.bold))
+            for marker in expectedMarkers {
+                #expect(effectiveFont(in: presentation.styledRanges, at: marker.location)?.pointSize == styleSheet.behavior.hiddenMarkerFontSize)
+                #expect(effectiveColor(in: presentation.styledRanges, at: marker.location) == .clear)
+                #expect(effectiveKern(in: presentation.styledRanges, at: marker.location) == -styleSheet.behavior.hiddenMarkerFontSize)
+            }
+            #expect(source == "before \(markerCharacter)italic\(markerCharacter) after")
+        }
+    }
+
+    @Test("caret inside mdnote italic reveals markers with the configured syntax color")
+    func italicActiveMarkerPresentation() {
+        let markerColor = NSColor.systemOrange
+        let source = "*italic*"
+        let styleSheet = MdnoteStyleSheet(theme: MdnoteTheme(syntaxMarker: markerColor))
+        let presentation = MarkdownPresentationResolver.resolve(
+            text: source,
+            fontName: fontName,
+            fontSize: styleSheet.metrics.bodyFontSize,
+            caretLocation: 4,
+            wikiLinkIDProvider: { _ in nil },
+            scopedRanges: nil,
+            precomputedBlocks: nil,
+            configuration: styleSheet.editorConfiguration()
+        )
+
+        for markerLocation in [0, 7] {
+            #expect(effectiveColor(in: presentation.styledRanges, at: markerLocation) == markerColor)
+            #expect(effectiveFont(in: presentation.styledRanges, at: markerLocation)?.pointSize != styleSheet.behavior.hiddenMarkerFontSize)
+        }
+    }
+
+    @Test("scoped mdnote italic presentation invalidates only the edited paragraph")
+    func italicScopedPresentation() throws {
+        let source = "first\n\n*italic* changed\n\nlast"
+        let nsSource = source as NSString
+        let contentRange = nsSource.range(of: "italic")
+        let scope = nsSource.paragraphRange(for: contentRange)
+        let styleSheet = MdnoteStyleSheet.default
+        let presentation = MarkdownPresentationResolver.resolve(
+            text: source,
+            fontName: fontName,
+            fontSize: styleSheet.metrics.bodyFontSize,
+            caretLocation: NSMaxRange(scope),
+            wikiLinkIDProvider: { _ in nil },
+            scopedRanges: [scope],
+            precomputedBlocks: nil,
+            configuration: styleSheet.editorConfiguration()
+        )
+        let font = try #require(effectiveFont(in: presentation.styledRanges, at: contentRange.location))
+
+        #expect(font.fontDescriptor.symbolicTraits.contains(.italic))
+        #expect(presentation.invalidatedRanges == [scope])
+        #expect(presentation.styledRanges.allSatisfy { NSIntersectionRange($0.range, scope).length > 0 })
+    }
+
+    @MainActor
+    @Test("copying mdnote italic preserves raw markdown and emits semantic HTML")
+    func italicCopyFidelity() throws {
+        let source = "before *italic* after"
+        let pasteboard = NSPasteboard(name: .init("MdnotePresentationTests.\(UUID().uuidString)"))
+
+        MarkdownPasteboardWriter.write(markdown: source, to: pasteboard)
+
+        #expect(pasteboard.string(forType: .string) == source)
+        #expect(pasteboard.string(forType: MarkdownPasteboardWriter.markdownType) == source)
+        let htmlData = try #require(pasteboard.data(forType: .html))
+        let html = try #require(String(data: htmlData, encoding: .utf8))
+        #expect(html.contains("<em>italic</em>"))
+        pasteboard.clearContents()
+    }
+
     private func effectiveFont(in ranges: [StyledRange], at location: Int) -> NSFont? {
         ranges.reduce(nil) { result, styledRange in
             guard NSLocationInRange(location, styledRange.range),

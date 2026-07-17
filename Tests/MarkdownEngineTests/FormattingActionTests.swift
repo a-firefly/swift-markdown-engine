@@ -105,6 +105,63 @@ struct FormattingActionTests {
         #expect(tv.string == "*both*")
     }
 
+    // MARK: - Italic
+
+    @Test func italicWrapsSelection() {
+        let tv = apply(initialText: "hello world", selection: NSRange(location: 0, length: 5)) {
+            $0.didMarkdownItalic(nil)
+        }
+        #expect(tv.string == "*hello* world")
+        #expect(tv.selectedRange() == NSRange(location: 1, length: 5))
+    }
+
+    @Test func italicWrapsWord() {
+        let tv = apply(initialText: "hello world", selection: NSRange(location: 1, length: 0)) {
+            $0.didMarkdownItalic(nil)
+        }
+        #expect(tv.string == "*hello* world")
+    }
+
+    @Test func italicPreservesCursorOffset() {
+        let tv = apply(initialText: "hello world", selection: NSRange(location: 2, length: 0)) {
+            $0.didMarkdownItalic(nil)
+        }
+        #expect(tv.string == "*hello* world")
+        #expect(tv.selectedRange().location == 3)
+    }
+
+    @Test func italicInsertsEmptyMarkers() {
+        let tv = apply(initialText: "hello  world", selection: NSRange(location: 6, length: 0)) {
+            $0.didMarkdownItalic(nil)
+        }
+        #expect(tv.string == "hello ** world")
+        #expect(tv.selectedRange().location == 7)
+    }
+
+    @Test func italicTogglesOffAsteriskAndUnderscore() {
+        for source in ["aa *bb* cc", "aa _bb_ cc"] {
+            let tv = apply(initialText: source, selection: NSRange(location: 4, length: 2)) {
+                $0.didMarkdownItalic(nil)
+            }
+            #expect(tv.string == "aa bb cc")
+        }
+    }
+
+    @Test func boldItalicTogglesToBold() {
+        let tv = apply(initialText: "***both***", selection: NSRange(location: 4, length: 4)) {
+            $0.didMarkdownItalic(nil)
+        }
+        #expect(tv.string == "**both**")
+    }
+
+    @Test func italicToggleUsesSmallestNestedToken() {
+        let tv = apply(initialText: "*outer _inner_ end*", selection: NSRange(location: 8, length: 5)) {
+            $0.didMarkdownItalic(nil)
+        }
+        #expect(tv.string == "*outer inner end*")
+        #expect(tv.selectedRange() == NSRange(location: 7, length: 5))
+    }
+
     // MARK: - Strikethrough
 
     @Test func strikethroughWrapsSelection() {
