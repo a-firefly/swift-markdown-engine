@@ -68,6 +68,7 @@ public struct MdnoteTheme: Sendable {
             mutedText: syntaxMarker,
             headingMarker: headingMarker,
             link: linkText,
+            linkDestinationText: secondaryText.withAlphaComponent(0.5),
             strikethroughText: secondaryText,
             strikethroughColor: secondaryText
         )
@@ -172,6 +173,11 @@ public struct MdnoteStyleSheet: Sendable {
                 fontSizes: metrics.headingFontSizes,
                 lineHeights: metrics.headingLineHeights,
                 topSpacingEm: metrics.headingTopSpacingEm
+            ),
+            link: LinkStyle(
+                activeLinkAlpha: 1,
+                activeDestinationFontSize: 12,
+                underlinesInactiveLinks: false
             ),
             paragraph: ParagraphStyle(
                 spacingFactor: metrics.paragraphSpacingFactor,

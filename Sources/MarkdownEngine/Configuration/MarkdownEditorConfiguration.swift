@@ -476,12 +476,24 @@ public struct BlockquoteStyle: Sendable {
 public struct LinkStyle: Sendable {
     /// Foreground alpha for the visible label of an active markdown link.
     public var activeLinkAlpha: CGFloat
+    /// Optional absolute font size for the raw destination while the link is
+    /// active. nil keeps the surrounding font.
+    public var activeDestinationFontSize: CGFloat?
+    /// Whether an inactive, clickable link label is underlined.
+    public var underlinesInactiveLinks: Bool
     /// Foreground alpha applied to "incomplete" link content (e.g. `[text]`
     /// without a target).
     public var incompleteLinkAlpha: CGFloat
 
-    public init(activeLinkAlpha: CGFloat = 0.55, incompleteLinkAlpha: CGFloat = 0.7) {
+    public init(
+        activeLinkAlpha: CGFloat = 0.55,
+        activeDestinationFontSize: CGFloat? = nil,
+        underlinesInactiveLinks: Bool = true,
+        incompleteLinkAlpha: CGFloat = 0.7
+    ) {
         self.activeLinkAlpha = activeLinkAlpha
+        self.activeDestinationFontSize = activeDestinationFontSize
+        self.underlinesInactiveLinks = underlinesInactiveLinks
         self.incompleteLinkAlpha = incompleteLinkAlpha
     }
 

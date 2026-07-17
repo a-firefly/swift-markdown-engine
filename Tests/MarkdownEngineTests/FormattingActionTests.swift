@@ -319,6 +319,17 @@ struct FormattingActionTests {
         #expect(tv.selectedRange().location == 5)
     }
 
+    @Test func linkUpdatesExistingTargetWithoutNestingSyntax() {
+        let source = "before [site](https://old.test) after"
+        let cursor = (source as NSString).range(of: "site").location + 2
+        let tv = apply(initialText: source, selection: NSRange(location: cursor, length: 0)) { coord in
+            let note = Notification(name: .init("test"), userInfo: ["url": "https://new.test"])
+            coord.didMarkdownLink(note)
+        }
+        #expect(tv.string == "before [site](https://new.test) after")
+        #expect(tv.selectedRange() == NSRange(location: 8, length: 4))
+    }
+
     // MARK: - Code block
 
     @Test func codeBlockInsertsAtEnd() {

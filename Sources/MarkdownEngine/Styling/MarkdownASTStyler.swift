@@ -621,20 +621,38 @@ enum MarkdownASTStyler {
         children: [InlineNode], font: NSFont, ctx: Ctx, into attrs: inout [StyledRange]
     ) {
         attrs.append((range, [.spellingState: 0]))
-        var urlString = ctx.ns.substring(with: urlRange)
+        let rawTarget = ctx.ns.substring(with: urlRange)
+        attrs.append((range, [.markdownLinkTarget: rawTarget]))
+        var urlString = rawTarget
         if !urlString.contains("://") { urlString = "https://\(urlString)" }
         let isActive = ctx.isActive(range)
         if let url = URL(string: urlString) {
             if isActive {
+                let activeLinkColor = ctx.config.link.activeLinkAlpha == 1
+                    ? ctx.theme.link
+                    : ctx.theme.link.withAlphaComponent(ctx.config.link.activeLinkAlpha)
                 attrs.append((textRange, [
-                    .foregroundColor: ctx.theme.link.withAlphaComponent(ctx.config.link.activeLinkAlpha),
+                    .foregroundColor: activeLinkColor,
                 ]))
+                var destinationAttributes: [NSAttributedString.Key: Any] = [:]
+                if let fontSize = ctx.config.link.activeDestinationFontSize {
+                    destinationAttributes[.font] = NSFont.systemFont(ofSize: fontSize)
+                }
+                if let destinationColor = ctx.theme.linkDestinationText {
+                    destinationAttributes[.foregroundColor] = destinationColor
+                }
+                if !destinationAttributes.isEmpty {
+                    attrs.append((urlRange, destinationAttributes))
+                }
             } else {
-                attrs.append((textRange, [
+                var linkAttributes: [NSAttributedString.Key: Any] = [
                     .link: url,
-                    .underlineStyle: NSUnderlineStyle.single.rawValue,
                     .foregroundColor: ctx.theme.link,
-                ]))
+                ]
+                if ctx.config.link.underlinesInactiveLinks {
+                    linkAttributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
+                }
+                attrs.append((textRange, linkAttributes))
             }
         }
         for marker in markers { attrs.append((marker, [.foregroundColor: ctx.theme.mutedText])) }

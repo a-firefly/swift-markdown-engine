@@ -652,6 +652,143 @@ struct MdnotePresentationTests {
         pasteboard.clearContents()
     }
 
+    @Test("mdnote link uses AST ranges, hides inactive destination, and projects interaction")
+    func linkPresentationPipeline() throws {
+        let linkColor = NSColor.systemPink
+        let source = "before [site](example.com) after"
+        let styleSheet = MdnoteStyleSheet(theme: MdnoteTheme(linkText: linkColor))
+        let configuration = styleSheet.editorConfiguration(extensions: [StrikethroughExtension()])
+        let token = try #require(
+            MarkdownTokenizer.parseTokensViaAST(in: source).first { $0.kind == .link }
+        )
+
+        #expect(token.range == NSRange(location: 7, length: 19))
+        #expect(token.contentRange == NSRange(location: 8, length: 4))
+        #expect(token.markerRanges == [
+            NSRange(location: 7, length: 1),
+            NSRange(location: 12, length: 1),
+            NSRange(location: 13, length: 1),
+            NSRange(location: 25, length: 1),
+        ])
+
+        let presentation = MarkdownPresentationResolver.resolve(
+            text: source,
+            fontName: fontName,
+            fontSize: styleSheet.metrics.bodyFontSize,
+            caretLocation: 0,
+            wikiLinkIDProvider: { _ in nil },
+            scopedRanges: nil,
+            precomputedBlocks: nil,
+            configuration: configuration
+        )
+
+        #expect(effectiveColor(in: presentation.styledRanges, at: 8) == linkColor)
+        #expect(effectiveUnderlineStyle(in: presentation.styledRanges, at: 8) == nil)
+        #expect(effectiveLink(in: presentation.styledRanges, at: 8)?.absoluteString == "https://example.com")
+        for markerLocation in [7, 12, 13, 14, 25] {
+            #expect(effectiveFont(in: presentation.styledRanges, at: markerLocation)?.pointSize == styleSheet.behavior.hiddenMarkerFontSize)
+            #expect(effectiveColor(in: presentation.styledRanges, at: markerLocation) == .clear)
+        }
+        #expect(presentation.interactionRegions.contains {
+            $0.kind == .link(target: "example.com") && $0.range == token.range
+        })
+        #expect(source == "before [site](example.com) after")
+    }
+
+    @Test("caret inside mdnote link reveals 12pt destination and keeps full link color")
+    func linkActivePresentation() {
+        let linkColor = NSColor.systemPink
+        let secondaryColor = NSColor.systemPurple
+        let markerColor = NSColor.systemOrange
+        let source = "[site](example.com)"
+        let styleSheet = MdnoteStyleSheet(theme: MdnoteTheme(
+            secondaryText: secondaryColor,
+            syntaxMarker: markerColor,
+            linkText: linkColor
+        ))
+        let presentation = MarkdownPresentationResolver.resolve(
+            text: source,
+            fontName: fontName,
+            fontSize: styleSheet.metrics.bodyFontSize,
+            caretLocation: 3,
+            wikiLinkIDProvider: { _ in nil },
+            scopedRanges: nil,
+            precomputedBlocks: nil,
+            configuration: styleSheet.editorConfiguration()
+        )
+
+        #expect(effectiveColor(in: presentation.styledRanges, at: 1) == linkColor)
+        #expect(effectiveLink(in: presentation.styledRanges, at: 1) == nil)
+        for markerLocation in [0, 5, 6, 18] {
+            #expect(effectiveColor(in: presentation.styledRanges, at: markerLocation) == markerColor)
+            #expect(effectiveFont(in: presentation.styledRanges, at: markerLocation)?.pointSize != styleSheet.behavior.hiddenMarkerFontSize)
+        }
+        #expect(effectiveFont(in: presentation.styledRanges, at: 7)?.pointSize == 12)
+        #expect(effectiveColor(in: presentation.styledRanges, at: 7) == secondaryColor.withAlphaComponent(0.5))
+        #expect(presentation.interactionRegions.contains {
+            $0.kind == .link(target: "example.com") && $0.range == NSRange(location: 0, length: 19)
+        })
+    }
+
+    @Test("mdnote link composes with nested emphasis")
+    func linkNestedEmphasisPresentation() throws {
+        let source = "[**site**](example.com)"
+        let styleSheet = MdnoteStyleSheet.default
+        let presentation = MarkdownPresentationResolver.resolve(
+            text: source,
+            fontName: fontName,
+            fontSize: styleSheet.metrics.bodyFontSize,
+            caretLocation: -1,
+            wikiLinkIDProvider: { _ in nil },
+            scopedRanges: nil,
+            precomputedBlocks: nil,
+            configuration: styleSheet.editorConfiguration()
+        )
+        let font = try #require(effectiveFont(in: presentation.styledRanges, at: 3))
+
+        #expect(font.fontDescriptor.symbolicTraits.contains(.bold))
+        #expect(effectiveLink(in: presentation.styledRanges, at: 3)?.absoluteString == "https://example.com")
+    }
+
+    @Test("scoped mdnote link presentation stays inside edited paragraph")
+    func linkScopedPresentation() {
+        let source = "first\n\n[site](example.com) changed\n\nlast"
+        let nsSource = source as NSString
+        let contentRange = nsSource.range(of: "site")
+        let scope = nsSource.paragraphRange(for: contentRange)
+        let styleSheet = MdnoteStyleSheet.default
+        let presentation = MarkdownPresentationResolver.resolve(
+            text: source,
+            fontName: fontName,
+            fontSize: styleSheet.metrics.bodyFontSize,
+            caretLocation: NSMaxRange(scope),
+            wikiLinkIDProvider: { _ in nil },
+            scopedRanges: [scope],
+            precomputedBlocks: nil,
+            configuration: styleSheet.editorConfiguration()
+        )
+
+        #expect(effectiveLink(in: presentation.styledRanges, at: contentRange.location)?.absoluteString == "https://example.com")
+        #expect(presentation.invalidatedRanges == [scope])
+        #expect(presentation.styledRanges.allSatisfy { NSIntersectionRange($0.range, scope).length > 0 })
+    }
+
+    @MainActor
+    @Test("copying mdnote link preserves source and emits anchor HTML")
+    func linkCopyFidelity() throws {
+        let source = "before [site](https://example.com) after"
+        let pasteboard = NSPasteboard(name: .init("MdnotePresentationTests.\(UUID().uuidString)"))
+
+        MarkdownPasteboardWriter.write(markdown: source, to: pasteboard)
+
+        #expect(pasteboard.string(forType: .string) == source)
+        #expect(pasteboard.string(forType: MarkdownPasteboardWriter.markdownType) == source)
+        let htmlData = try #require(pasteboard.data(forType: .html))
+        let html = try #require(String(data: htmlData, encoding: .utf8))
+        #expect(html.contains("<a href=\"https://example.com\">site</a>"))
+        pasteboard.clearContents()
+    }
+
     private func effectiveFont(in ranges: [StyledRange], at location: Int) -> NSFont? {
         ranges.reduce(nil) { result, styledRange in
             guard NSLocationInRange(location, styledRange.range),
@@ -709,6 +846,26 @@ struct MdnotePresentationTests {
                 return result
             }
             return color
+        }
+    }
+
+    private func effectiveUnderlineStyle(in ranges: [StyledRange], at location: Int) -> Int? {
+        ranges.reduce(nil) { result, styledRange in
+            guard NSLocationInRange(location, styledRange.range),
+                  let style = styledRange.attributes[.underlineStyle] as? Int else {
+                return result
+            }
+            return style
+        }
+    }
+
+    private func effectiveLink(in ranges: [StyledRange], at location: Int) -> URL? {
+        ranges.reduce(nil) { result, styledRange in
+            guard NSLocationInRange(location, styledRange.range),
+                  let url = styledRange.attributes[.link] as? URL else {
+                return result
+            }
+            return url
         }
     }
 

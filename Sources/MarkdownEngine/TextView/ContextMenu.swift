@@ -389,6 +389,21 @@ extension NativeTextViewWrapper.Coordinator {
         let range = tv.selectedRange()
         let url = (sender as? NSNotification)?.userInfo?["url"] as? String ?? ""
 
+        if let token = enclosingToken(of: .link, for: range, in: tv.string) {
+            let label = (tv.string as NSString).substring(with: token.contentRange)
+            let replacement = "[\(label)](\(url))"
+            if tv.shouldChangeText(in: token.range, replacementString: replacement) {
+                tv.replaceCharacters(in: token.range, with: replacement)
+                tv.didChangeText()
+                tv.setSelectedRange(NSRange(
+                    location: token.range.location + 1,
+                    length: (label as NSString).length
+                ))
+                DispatchQueue.main.async { self.text = tv.string }
+            }
+            return
+        }
+
         if range.length > 0 {
             let nsText = tv.string as NSString
             let selected = nsText.substring(with: range)

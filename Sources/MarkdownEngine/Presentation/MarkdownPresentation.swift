@@ -25,6 +25,7 @@ struct InteractionRegion {
     enum Kind: Equatable {
         case taskCheckbox(isChecked: Bool)
         case listPrefix
+        case link(target: String)
     }
 
     let kind: Kind
@@ -89,6 +90,9 @@ enum MarkdownPresentationResolver {
         }
         if attributes[.bulletMarker] as? Bool == true {
             return InteractionRegion(kind: .listPrefix, range: range)
+        }
+        if let target = attributes[.markdownLinkTarget] as? String {
+            return InteractionRegion(kind: .link(target: target), range: range)
         }
         return nil
     }
