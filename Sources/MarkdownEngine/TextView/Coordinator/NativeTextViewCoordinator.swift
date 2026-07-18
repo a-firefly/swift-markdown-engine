@@ -77,6 +77,16 @@ public final class NativeTextViewCoordinator: NSObject, NSTextViewDelegate {
     var didEnsureLayoutForCurrentDocument: Bool = false
     var lastSyncedText: String
     var isProgrammaticEdit: Bool = false
+    struct PendingTSMBlockExitSuppression {
+        let location: Int
+        let removedPrefix: String
+        let generation: UInt64
+    }
+    /// Guards the second NSTextInputContext/TSM channel after Enter exits an
+    /// empty list or blockquote. It is intentionally matched to the exact
+    /// removed prefix so ordinary typing is never swallowed.
+    var pendingTSMBlockExitSuppression: PendingTSMBlockExitSuppression?
+    var tsmBlockExitSuppressionGeneration: UInt64 = 0
     var isWritingToolsActive: Bool = false
     var wtStartDocumentId: String?
     weak var wtChildWindow: NSWindow?

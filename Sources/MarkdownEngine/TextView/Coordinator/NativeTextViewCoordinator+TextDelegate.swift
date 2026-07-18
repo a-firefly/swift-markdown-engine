@@ -16,6 +16,34 @@ import AppKit
 
 extension NativeTextViewCoordinator {
 
+    func armTSMBlockExitSuppression(location: Int, removedPrefix: String) {
+        guard !removedPrefix.isEmpty else { return }
+        tsmBlockExitSuppressionGeneration &+= 1
+        let generation = tsmBlockExitSuppressionGeneration
+        pendingTSMBlockExitSuppression = PendingTSMBlockExitSuppression(
+            location: location,
+            removedPrefix: removedPrefix,
+            generation: generation
+        )
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard self?.pendingTSMBlockExitSuppression?.generation == generation else { return }
+            self?.pendingTSMBlockExitSuppression = nil
+        }
+    }
+
+    private func consumeTSMBlockExitSuppression(
+        affectedRange: NSRange,
+        replacementString: String?
+    ) -> Bool {
+        guard let pending = pendingTSMBlockExitSuppression else { return false }
+        pendingTSMBlockExitSuppression = nil
+        let isExpectedLocation = affectedRange.location == pending.location
+            || affectedRange.location == NSNotFound
+        return isExpectedLocation
+            && affectedRange.length == 0
+            && replacementString == pending.removedPrefix
+    }
+
     /// Supplies a per-document `UndoManager` to the text view.
     ///
     /// AppKit reuses one `NSTextView` across every open document, so the built-in
@@ -646,6 +674,17 @@ extension NativeTextViewCoordinator {
     }
 
     public func textView(_ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange, replacementString: String?) -> Bool {
+        // NSTextInputContext may replay the removed list prefix through its TSM
+        // insertion channel after the Enter keystroke was already handled.
+        // Reject that exact replay before it can perturb parse/edit bookkeeping.
+        if !isProgrammaticEdit,
+           consumeTSMBlockExitSuppression(
+               affectedRange: affectedCharRange,
+               replacementString: replacementString
+           ) {
+            return false
+        }
+
         // ONE bridge of the pre-edit text — every `textView.string` read is an
         // O(doc) copy of the mutable backing store; this function used to take
         // four of them per keystroke.

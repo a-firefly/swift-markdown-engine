@@ -10,7 +10,8 @@
 import AppKit
 
 struct MarkdownLists {
-    static func performEdit(_ textView: NSTextView, replace range: NSRange, with string: String) {
+    @discardableResult
+    static func performEdit(_ textView: NSTextView, replace range: NSRange, with string: String) -> Bool {
         let ns = textView.string as NSString
         let loc = min(range.location, ns.length)
         let maxLen = ns.length - loc
@@ -30,9 +31,10 @@ struct MarkdownLists {
             if let coord = textView.delegate as? NativeTextViewWrapper.Coordinator { coord.isProgrammaticEdit = false }
         }
 
-        guard textView.shouldChangeText(in: safeRange, replacementString: string) else { return }
+        guard textView.shouldChangeText(in: safeRange, replacementString: string) else { return false }
         textView.textStorage?.replaceCharacters(in: safeRange, with: string)
         textView.didChangeText()
+        return true
     }
 
     // Markers: `-`/`*`/`+` (raw Markdown) + legacy `•` (rendered, never typed).
@@ -68,7 +70,14 @@ struct MarkdownLists {
         let maxBodyLen = hasNewline ? currentLineRange.length - 1 : currentLineRange.length
         let removalLength = min(prefixLength, maxBodyLen)
         let removalRange = NSRange(location: currentLineRange.location, length: removalLength)
-        performEdit(textView, replace: removalRange, with: "")
+        let removedPrefix = (textView.string as NSString).substring(with: removalRange)
+        guard performEdit(textView, replace: removalRange, with: "") else { return false }
+        if let coordinator = textView.delegate as? NativeTextViewWrapper.Coordinator {
+            coordinator.armTSMBlockExitSuppression(
+                location: currentLineRange.location,
+                removedPrefix: removedPrefix
+            )
+        }
         textView.setSelectedRange(NSRange(location: currentLineRange.location, length: 0))
         return false
     }
