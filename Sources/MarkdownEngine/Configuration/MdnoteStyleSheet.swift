@@ -89,6 +89,8 @@ public struct MdnoteMetrics: Sendable {
     public var unorderedListBulletFontSize: CGFloat
     public var taskCheckboxSize: CGFloat
     public var taskCheckboxContentGap: CGFloat
+    public var horizontalRuleThickness: CGFloat
+    public var horizontalRuleHorizontalInset: CGFloat
 
     public init(
         bodyFontSize: CGFloat = 15,
@@ -102,7 +104,9 @@ public struct MdnoteMetrics: Sendable {
         orderedListMinimumIndentSpaces: Int = 2,
         unorderedListBulletFontSize: CGFloat = 30,
         taskCheckboxSize: CGFloat = 14,
-        taskCheckboxContentGap: CGFloat = 6
+        taskCheckboxContentGap: CGFloat = 6,
+        horizontalRuleThickness: CGFloat = 1,
+        horizontalRuleHorizontalInset: CGFloat = 0
     ) {
         self.bodyFontSize = bodyFontSize
         self.bodyLineHeight = bodyLineHeight
@@ -116,6 +120,8 @@ public struct MdnoteMetrics: Sendable {
         self.unorderedListBulletFontSize = unorderedListBulletFontSize
         self.taskCheckboxSize = taskCheckboxSize
         self.taskCheckboxContentGap = taskCheckboxContentGap
+        self.horizontalRuleThickness = horizontalRuleThickness
+        self.horizontalRuleHorizontalInset = horizontalRuleHorizontalInset
     }
 
     public static let `default` = MdnoteMetrics()
@@ -219,6 +225,13 @@ public struct MdnoteStyleSheet: Sendable {
                 fontSizes: metrics.headingFontSizes,
                 lineHeights: metrics.headingLineHeights,
                 topSpacingEm: metrics.headingTopSpacingEm
+            ),
+            horizontalRule: HorizontalRuleStyle(
+                color: theme.horizontalRule,
+                markerColor: theme.syntaxMarker,
+                lineHeight: metrics.bodyLineHeight,
+                thickness: metrics.horizontalRuleThickness,
+                horizontalInset: metrics.horizontalRuleHorizontalInset
             ),
             blockquote: BlockquoteStyle(
                 lineHeight: metrics.bodyLineHeight,

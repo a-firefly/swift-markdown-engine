@@ -34,6 +34,24 @@ extension NSAttributedString.Key {
     static let scrollableBlockFullRange = NSAttributedString.Key("ScrollableBlockFullRange")
 }
 
+enum HorizontalRuleGeometry {
+    static func bandRect(
+        leftEdge: CGFloat,
+        centerY: CGFloat,
+        containerWidth: CGFloat,
+        style: HorizontalRuleStyle
+    ) -> CGRect {
+        let thickness = max(0, style.thickness)
+        let horizontalInset = max(0, style.horizontalInset)
+        return CGRect(
+            x: leftEdge + horizontalInset,
+            y: centerY - thickness / 2,
+            width: max(0, containerWidth - horizontalInset * 2),
+            height: thickness
+        )
+    }
+}
+
 final class MarkdownTextLayoutFragment: NSTextLayoutFragment {
 
     /// Strip below an overlay block for the legacy-small scroller (~11pt) + buffer.
@@ -427,15 +445,17 @@ final class MarkdownTextLayoutFragment: NSTextLayoutFragment {
         guard hasThematic else { return }
 
         let containerWidth = textLayoutManager?.textContainer?.size.width ?? layoutFragmentFrame.width
-        let theme = (textLayoutManager?.textContainer?.textView as? NativeTextView)?
-            .configuration.theme ?? .default
+        let configuration = (textLayoutManager?.textContainer?.textView as? NativeTextView)?
+            .configuration ?? .default
+        let style = configuration.horizontalRule
 
         NSGraphicsContext.saveGraphicsState()
         defer { NSGraphicsContext.restoreGraphicsState() }
         let nsContext = NSGraphicsContext(cgContext: context, flipped: true)
         NSGraphicsContext.current = nsContext
 
-        let strokeColor = theme.strikethroughColor.withAlphaComponent(0.4)
+        let strokeColor = style.color
+            ?? configuration.theme.strikethroughColor.withAlphaComponent(0.4)
         strokeColor.setFill()
 
         // Walk each line fragment in this layout fragment and paint a
@@ -455,11 +475,11 @@ final class MarkdownTextLayoutFragment: NSTextLayoutFragment {
             if isHR {
                 // tb.origin.y is already relative to this layout fragment.
                 let centerY = point.y + tb.origin.y + tb.height / 2
-                let bandRect = CGRect(
-                    x: point.x - layoutFragmentFrame.origin.x,
-                    y: centerY - 0.5,
-                    width: containerWidth,
-                    height: 1
+                let bandRect = HorizontalRuleGeometry.bandRect(
+                    leftEdge: point.x - layoutFragmentFrame.origin.x,
+                    centerY: centerY,
+                    containerWidth: containerWidth,
+                    style: style
                 )
                 NSBezierPath(rect: bandRect).fill()
             }

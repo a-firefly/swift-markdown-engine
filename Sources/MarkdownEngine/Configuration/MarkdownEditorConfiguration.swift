@@ -36,6 +36,7 @@ public struct MarkdownEditorConfiguration: Sendable {
     public var imageEmbed: ImageEmbedStyle
     public var blockLatex: BlockLatexStyle
     public var inlineLatex: InlineLatexStyle
+    public var horizontalRule: HorizontalRuleStyle
     public var blockquote: BlockquoteStyle
     public var link: LinkStyle
     public var paragraph: ParagraphStyle
@@ -87,6 +88,7 @@ public struct MarkdownEditorConfiguration: Sendable {
         imageEmbed: ImageEmbedStyle = .default,
         blockLatex: BlockLatexStyle = .default,
         inlineLatex: InlineLatexStyle = .default,
+        horizontalRule: HorizontalRuleStyle = .default,
         blockquote: BlockquoteStyle = .default,
         link: LinkStyle = .default,
         paragraph: ParagraphStyle = .default,
@@ -113,6 +115,7 @@ public struct MarkdownEditorConfiguration: Sendable {
         self.imageEmbed = imageEmbed
         self.blockLatex = blockLatex
         self.inlineLatex = inlineLatex
+        self.horizontalRule = horizontalRule
         self.blockquote = blockquote
         self.link = link
         self.paragraph = paragraph
@@ -554,6 +557,37 @@ public struct InlineLatexStyle: Sendable {
     public init() { self.placeholder = () }
 
     public static let `default` = InlineLatexStyle()
+}
+
+// MARK: - Horizontal rule
+
+public struct HorizontalRuleStyle: Sendable {
+    /// Optional stroke color. nil preserves the historical decoration color.
+    public var color: NSColor?
+    /// Optional source-marker color while the caret edits the rule.
+    public var markerColor: NSColor?
+    /// Optional fixed line height. nil preserves the historical natural height.
+    public var lineHeight: CGFloat?
+    /// Thickness of the rendered rule.
+    public var thickness: CGFloat
+    /// Inset from both horizontal container edges.
+    public var horizontalInset: CGFloat
+
+    public init(
+        color: NSColor? = nil,
+        markerColor: NSColor? = nil,
+        lineHeight: CGFloat? = nil,
+        thickness: CGFloat = 1,
+        horizontalInset: CGFloat = 0
+    ) {
+        self.color = color
+        self.markerColor = markerColor
+        self.lineHeight = lineHeight
+        self.thickness = thickness
+        self.horizontalInset = horizontalInset
+    }
+
+    public static let `default` = HorizontalRuleStyle()
 }
 
 // MARK: - Blockquote

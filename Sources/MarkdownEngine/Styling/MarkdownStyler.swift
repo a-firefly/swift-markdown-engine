@@ -401,24 +401,3 @@ extension MarkdownStyler {
         }
     }
 }
-
-// MARK: - Whole-document & inline-only styling kept inline (small helpers)
-
-extension MarkdownStyler {
-
-    /// Line range if `location` is on a thematic-break line (3+ `-`/`*`/`_`), else nil; drives HR restyle.
-    static func hrLineRange(at location: Int, in text: String) -> NSRange? {
-        let nsText = text as NSString
-        let safeLoc = max(0, min(location, nsText.length))
-        let lineRange = nsText.lineRange(for: NSRange(location: safeLoc, length: 0))
-        let line = nsText.substring(with: lineRange)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard line.range(
-            of: #"^[ \t]*(-{3,}|\*{3,}|_{3,})[ \t]*$"#,
-            options: .regularExpression
-        ) != nil else {
-            return nil
-        }
-        return lineRange
-    }
-}

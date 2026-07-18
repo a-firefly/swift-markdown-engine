@@ -50,6 +50,22 @@ extension NativeTextViewCoordinator {
         return DocumentAST.blockquoteLine(in: lineRange, text: text)
     }
 
+    private func semanticThematicBreakRange(
+        at location: Int,
+        in text: NSString,
+        parsed: ParsedDocument
+    ) -> NSRange? {
+        let safeLocation = min(max(location, 0), text.length)
+        for block in parsed.blocks where block.kind == .thematicBreak {
+            let node = DocumentAST.thematicBreak(in: block.range, text: text)
+            if safeLocation >= node.contentRange.location,
+               safeLocation <= NSMaxRange(node.contentRange) {
+                return node.contentRange
+            }
+        }
+        return nil
+    }
+
     /// AST-backed task syntax membership used to invalidate Presentation when
     /// the caret enters or leaves a checkbox prefix.
     private func semanticTaskSyntaxRange(
@@ -540,9 +556,13 @@ extension NativeTextViewCoordinator {
         // `---` / `***` / `___` line. Without this, clicking on a rendered
         // HR wouldn't reveal the source dashes for editing.
         let prevHRLine = previousCaretLocation.flatMap {
-            MarkdownStyler.hrLineRange(at: $0, in: docText)
+            semanticThematicBreakRange(at: $0, in: nsText, parsed: parsed)
         }
-        let currentHRLine = MarkdownStyler.hrLineRange(at: selLoc, in: docText)
+        let currentHRLine = semanticThematicBreakRange(
+            at: selLoc,
+            in: nsText,
+            parsed: parsed
+        )
         let hrLineChanged = prevHRLine?.location != currentHRLine?.location
             || prevHRLine?.length != currentHRLine?.length
         // Bullet markers: caret in/out of `- ` syntax flips glyph ↔ raw.

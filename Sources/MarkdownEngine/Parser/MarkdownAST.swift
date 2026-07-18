@@ -36,6 +36,13 @@ struct BlockquoteLine: Equatable {
     let level: Int
 }
 
+/// One thematic-break line with its full source span and exact marker run.
+struct ThematicBreakNode: Equatable {
+    let range: NSRange
+    let contentRange: NSRange
+    let markerRange: NSRange
+}
+
 /// An extension-supplied fenced block. `closeFence` is nil when the block is
 /// unclosed (it then runs to the end of the document, like an open ``` fence).
 struct ExtensionBlockNode: Equatable {
@@ -56,7 +63,7 @@ indirect enum BlockNode: Equatable {
     case codeBlock(range: NSRange)
     case blockLatex(range: NSRange)
     case table(range: NSRange)
-    case thematicBreak(range: NSRange)
+    case thematicBreak(ThematicBreakNode)
     case blank(range: NSRange)
     case ext(ExtensionBlockNode)
 
@@ -64,8 +71,10 @@ indirect enum BlockNode: Equatable {
         switch self {
         case .paragraph(let r, _), .heading(_, let r, _, _), .blockquote(let r, _, _),
              .list(let r, _), .codeBlock(let r), .blockLatex(let r), .table(let r),
-             .thematicBreak(let r), .blank(let r):
+             .blank(let r):
             return r
+        case .thematicBreak(let node):
+            return node.range
         case .ext(let node):
             return node.range
         }
@@ -132,12 +141,47 @@ enum DocumentAST {
         case .table:
             return .table(range: block.range)
         case .thematicBreak:
-            return .thematicBreak(range: block.range)
+            return .thematicBreak(thematicBreak(in: block.range, text: ns))
         case .blank:
             return .blank(range: block.range)
         case .ext(let id):
             return extensionBlock(id: id, range: block.range, ns, scoped: scoped, registry: registry)
         }
+    }
+
+    static func thematicBreak(
+        in range: NSRange,
+        text ns: NSString
+    ) -> ThematicBreakNode {
+        var contentRange = range
+        while contentRange.length > 0 {
+            let last = ns.character(at: NSMaxRange(contentRange) - 1)
+            guard last == 0x0A || last == 0x0D else { break }
+            contentRange.length -= 1
+        }
+
+        let contentEnd = NSMaxRange(contentRange)
+        var markerStart = contentRange.location
+        while markerStart < contentEnd {
+            let character = ns.character(at: markerStart)
+            guard character == space || character == tab else { break }
+            markerStart += 1
+        }
+        var markerEnd = markerStart
+        if markerStart < contentEnd {
+            let marker = ns.character(at: markerStart)
+            while markerEnd < contentEnd, ns.character(at: markerEnd) == marker {
+                markerEnd += 1
+            }
+        }
+        return ThematicBreakNode(
+            range: range,
+            contentRange: contentRange,
+            markerRange: NSRange(
+                location: markerStart,
+                length: markerEnd - markerStart
+            )
+        )
     }
 
     /// Split an extension fenced block into open fence line, optional closing

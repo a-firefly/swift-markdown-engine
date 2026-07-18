@@ -176,17 +176,38 @@ enum MarkdownASTStyler {
     }
 
     /// Tag a thematic-break line for a full-width rule (AST-driven); suppressed while the caret edits it.
-    private static func styleThematicBreak(range: NSRange, ctx: Ctx, into attrs: inout [StyledRange]) {
-        var hr = range
-        while hr.length > 0 {
-            let last = ctx.ns.character(at: NSMaxRange(hr) - 1)
-            guard last == 0x0A || last == 0x0D else { break }
-            hr.length -= 1
+    private static func styleThematicBreak(
+        _ node: ThematicBreakNode,
+        ctx: Ctx,
+        into attrs: inout [StyledRange]
+    ) {
+        guard node.contentRange.length > 0 else { return }
+        let style = ctx.config.horizontalRule
+        let isActive = NSLocationInRange(ctx.caret, node.contentRange)
+            || ctx.caret == NSMaxRange(node.contentRange)
+        if let lineHeight = style.lineHeight {
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.minimumLineHeight = lineHeight
+            paragraph.maximumLineHeight = lineHeight
+            attrs.append((node.range, [.paragraphStyle: paragraph]))
+        } else if !isActive {
+            // Preserve the upstream inactive-rule geometry; active source
+            // markers historically inherit the surrounding base paragraph.
+            attrs.append((node.range, [
+                .paragraphStyle: NSMutableParagraphStyle(),
+            ]))
         }
-        guard hr.length > 0,
-              !(NSLocationInRange(ctx.caret, hr) || ctx.caret == NSMaxRange(hr)) else { return }
-        attrs.append((hr, [.foregroundColor: NSColor.clear, .thematicBreak: true]))
-        attrs.append((hr, [.paragraphStyle: NSMutableParagraphStyle()]))
+
+        if isActive {
+            attrs.append((node.contentRange, [
+                .foregroundColor: style.markerColor ?? ctx.theme.mutedText,
+            ]))
+        } else {
+            attrs.append((node.contentRange, [
+                .foregroundColor: NSColor.clear,
+                .thematicBreak: true,
+            ]))
+        }
     }
 
     /// AST list-item decoration: indent paragraph, `•` bullet, checkbox + strikethrough, all caret-aware.
@@ -505,8 +526,8 @@ enum MarkdownASTStyler {
 
         case .codeBlock(let range):
             styleCodeBlock(range: range, ctx: ctx, into: &attrs)
-        case .thematicBreak(let range):
-            styleThematicBreak(range: range, ctx: ctx, into: &attrs)
+        case .thematicBreak(let node):
+            styleThematicBreak(node, ctx: ctx, into: &attrs)
         case .ext(let node):
             styleExtensionBlock(node, font: font, ctx: ctx, into: &attrs)
         case .blockLatex, .table, .blank:
