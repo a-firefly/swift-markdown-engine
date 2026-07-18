@@ -836,6 +836,46 @@ extension NativeTextViewCoordinator {
     public func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
         // Raw mode: default key handling (no ⇧⇥ outdent, no preview routing).
         if configuration.rawSourceMode { return false }
+        if commandSelector == #selector(NSResponder.deleteBackward(_:))
+            || commandSelector == #selector(NSResponder.deleteForward(_:)) {
+            let text = textView.string as NSString
+            let parsed = parsedDocument(for: textView.string)
+            let location = min(textView.selectedRange().location, text.length)
+            let currentItem = semanticListItem(
+                at: location,
+                in: text,
+                parsed: parsed
+            )
+            let nextItem: ListItem? = {
+                guard commandSelector == #selector(NSResponder.deleteForward(_:)),
+                      location < text.length else { return nil }
+                var nextLineStart = location
+                let first = text.character(at: nextLineStart)
+                if first == 0x0D {
+                    nextLineStart += 1
+                    if nextLineStart < text.length,
+                       text.character(at: nextLineStart) == 0x0A {
+                        nextLineStart += 1
+                    }
+                } else if first == 0x0A {
+                    nextLineStart += 1
+                } else {
+                    return nil
+                }
+                guard nextLineStart < text.length else { return nil }
+                return semanticListItem(
+                    at: nextLineStart,
+                    in: text,
+                    parsed: parsed
+                )
+            }()
+            return MarkdownLists.handleDeletionCommand(
+                textView: textView,
+                commandSelector: commandSelector,
+                currentItem: currentItem,
+                nextItem: nextItem
+            )
+        }
         if commandSelector == #selector(NSResponder.insertBacktab(_:)) {
             let text = textView.string as NSString
             let parsed = parsedDocument(for: textView.string)

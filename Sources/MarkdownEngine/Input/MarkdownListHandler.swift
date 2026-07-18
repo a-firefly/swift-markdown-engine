@@ -425,4 +425,98 @@ struct MarkdownLists {
 
         return true
     }
+
+    /// Handles deletion only at semantic list boundaries. `currentItem` and
+    /// `nextItem` are resolved by the coordinator from its current parsed
+    /// document; this function only derives exact source ranges inside those
+    /// already-classified list lines.
+    static func handleDeletionCommand(
+        textView: NSTextView,
+        commandSelector: Selector,
+        currentItem: ListItem?,
+        nextItem: ListItem?
+    ) -> Bool {
+        let config = (textView as? NativeTextView)?.configuration ?? .default
+        guard config.lists.helpersEnabled,
+              textView.selectedRange().length == 0 else { return false }
+        let text = textView.string as NSString
+        let location = min(textView.selectedRange().location, text.length)
+
+        if commandSelector == #selector(NSResponder.deleteBackward(_:)),
+           let currentItem,
+           let source = sourceListItem(
+               currentItem,
+               in: text,
+               taskStyle: config.lists.taskList
+           ),
+           location == NSMaxRange(source.prefixRange) {
+            let removalRange: NSRange
+            if let outdentLength = outdentLength(
+                in: source.indentation,
+                policy: config.lists.indentPolicy
+            ) {
+                removalRange = NSRange(
+                    location: source.semantic.range.location,
+                    length: outdentLength
+                )
+            } else {
+                removalRange = source.prefixRange
+            }
+            guard performEdit(textView, replace: removalRange, with: "") else {
+                return true
+            }
+            textView.setSelectedRange(NSRange(
+                location: max(source.semantic.range.location, location - removalRange.length),
+                length: 0
+            ))
+            return true
+        }
+
+        guard commandSelector == #selector(NSResponder.deleteForward(_:)) else {
+            return false
+        }
+
+        // At the previous line's end, remove the physical newline together
+        // with the next semantic list prefix so the two bodies join directly.
+        if let nextItem,
+           let source = sourceListItem(
+               nextItem,
+               in: text,
+               taskStyle: config.lists.taskList
+           ),
+           location < source.prefixRange.location,
+           isLineBreak(at: location, in: text) {
+            let removalRange = NSRange(
+                location: location,
+                length: NSMaxRange(source.prefixRange) - location
+            )
+            guard performEdit(textView, replace: removalRange, with: "") else {
+                return true
+            }
+            textView.setSelectedRange(NSRange(location: location, length: 0))
+            return true
+        }
+
+        // AppKit already performs the correct forward delete in non-empty
+        // content. At an empty list's EOF consume the command as a no-op so it
+        // cannot enter a hidden prefix or trigger a second input channel.
+        if let currentItem,
+           let source = sourceListItem(
+               currentItem,
+               in: text,
+               taskStyle: config.lists.taskList
+           ),
+           source.isEmpty,
+           location == NSMaxRange(source.prefixRange),
+           location >= text.length {
+            return true
+        }
+        return false
+    }
+
+    private static func isLineBreak(at location: Int, in text: NSString) -> Bool {
+        guard location >= 0, location < text.length else { return false }
+        let character = text.character(at: location)
+        return character == 0x0A || character == 0x0D
+    }
 }
