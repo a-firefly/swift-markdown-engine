@@ -37,24 +37,119 @@ struct MarkdownLists {
         return true
     }
 
-    // Markers: `-`/`*`/`+` (raw Markdown) + legacy `•` (rendered, never typed).
-    static let listRegex = try! NSRegularExpression(
-        pattern: #"^\s*((?:(\d+)\.|[-•*+])(?:\s+\[[ xX]\])?\s+)"#
-    )
     /// Blockquote line: ≤3 indent + `>` marker run; group 1 = whitespace, group 2 = markers.
-    // Trailing `[ \t]*` so the prefix length covers the space(s) the continuation
-    // inserts (`markers + " "`) — otherwise exiting an empty quote leaves a stray
-    // space (greedy like listRegex's `\s+`).
+    // Trailing `[ \t]*` makes the prefix cover all source spacing after the
+    // markers; otherwise exiting an empty quote leaves a stray space.
     static let blockquoteRegex = try! NSRegularExpression(
         pattern: #"^( {0,3})(>+(?:[ \t]+>+)*)[ \t]*"#
     )
-    static let dashNoSpaceRegex = try! NSRegularExpression(pattern: #"^\s*-(?!\s)"#)
-    static let leadingWhitespaceRegex = try! NSRegularExpression(pattern: #"^\s*"#)
+    private struct SourceListItem {
+        let semantic: ListItem
+        let prefixRange: NSRange
+        let indentation: String
+        let marker: String
+        let isEmpty: Bool
+    }
 
+    /// Resolves source details inside ranges already identified by the AST.
+    /// This scans only whitespace anchored by semantic marker/checkbox ranges;
+    /// it does not recognize list syntax independently.
+    private static func sourceListItem(_ item: ListItem, in text: NSString) -> SourceListItem? {
+        guard item.range.location >= 0,
+              item.marker.location >= item.range.location,
+              NSMaxRange(item.range) <= text.length,
+              NSMaxRange(item.marker) <= NSMaxRange(item.range) else { return nil }
+
+        var lineEnd = NSMaxRange(item.range)
+        while lineEnd > item.range.location {
+            let character = text.character(at: lineEnd - 1)
+            if character == 0x0A || character == 0x0D { lineEnd -= 1 } else { break }
+        }
+
+        var prefixEnd = NSMaxRange(item.marker)
+        while prefixEnd < lineEnd {
+            let character = text.character(at: prefixEnd)
+            guard character == 0x20 || character == 0x09 else { break }
+            prefixEnd += 1
+        }
+        if let checkbox = item.checkbox {
+            prefixEnd = max(prefixEnd, NSMaxRange(checkbox))
+            while prefixEnd < lineEnd {
+                let character = text.character(at: prefixEnd)
+                guard character == 0x20 || character == 0x09 else { break }
+                prefixEnd += 1
+            }
+        }
+
+        let indentationRange = NSRange(
+            location: item.range.location,
+            length: item.marker.location - item.range.location
+        )
+        let content = text.substring(
+            with: NSRange(location: prefixEnd, length: max(0, lineEnd - prefixEnd))
+        )
+        return SourceListItem(
+            semantic: item,
+            prefixRange: NSRange(
+                location: item.range.location,
+                length: prefixEnd - item.range.location
+            ),
+            indentation: text.substring(with: indentationRange),
+            marker: text.substring(with: item.marker),
+            isEmpty: content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        )
+    }
+
+    private static func indentUnit(for policy: ListIndentPolicy) -> String {
+        switch policy {
+        case .tab:
+            return "\t"
+        case .spaces(let count):
+            return String(repeating: " ", count: max(1, count))
+        }
+    }
+
+    /// Historical visual-depth calculation used by upstream list layout.
+    /// Source writeback uses `ListIndentPolicy` separately.
     static func indentLevel(from leadingWhitespace: String) -> Int {
-        let tabCount = leadingWhitespace.filter { $0 == "\t" }.count
-        let spaceCount = leadingWhitespace.filter { $0 == " " }.count
-        return tabCount + (spaceCount / 2)
+        let tabs = leadingWhitespace.filter { $0 == "\t" }.count
+        let spaces = leadingWhitespace.filter { $0 == " " }.count
+        return tabs + spaces / 2
+    }
+
+    private static func nestingLevel(in indentation: String, policy: ListIndentPolicy) -> Int {
+        let tabs = indentation.filter { $0 == "\t" }.count
+        let spaces = indentation.filter { $0 == " " }.count
+        switch policy {
+        case .tab:
+            return tabs + spaces / 2
+        case .spaces(let count):
+            return tabs + spaces / max(1, count)
+        }
+    }
+
+    static func outdentLength(in indentation: String, policy: ListIndentPolicy) -> Int? {
+        if indentation.hasPrefix("\t") { return 1 }
+        let leadingSpaces = indentation.prefix { $0 == " " }.count
+        switch policy {
+        case .tab:
+            return leadingSpaces > 0 ? min(2, leadingSpaces) : nil
+        case .spaces(let count):
+            let unit = max(1, count)
+            return leadingSpaces >= unit ? unit : nil
+        }
+    }
+
+    private static func continuationPrefix(for source: SourceListItem) -> String {
+        let item = source.semantic
+        let marker: String
+        if item.ordered, let number = item.number {
+            let delimiter = source.marker.last.map(String.init) ?? "."
+            marker = "\(number + 1)\(delimiter)"
+        } else {
+            marker = source.marker
+        }
+        return source.indentation + marker + (item.checkbox == nil ? " " : " [ ] ")
     }
 
     /// Remove the current line's leading marker and put the caret at line start (exit empty block on Enter).
@@ -108,7 +203,13 @@ struct MarkdownLists {
     /// `affectedCharRange.location` (the coordinator derives it from the
     /// keystroke's existing parse). `nil` — direct callers without a parse —
     /// falls back to deriving it here, which walks the whole document.
-    static func handleInsertion(textView: NSTextView, affectedCharRange: NSRange, replacementString: String?, isInsideCodeBlock: Bool? = nil) -> Bool {
+    static func handleInsertion(
+        textView: NSTextView,
+        affectedCharRange: NSRange,
+        replacementString: String?,
+        isInsideCodeBlock: Bool? = nil,
+        listItem: ListItem? = nil
+    ) -> Bool {
         guard let replacementString = replacementString else { return true }
 
         // Fast path: plain characters never trigger list/pair/arrow handling.
@@ -187,34 +288,25 @@ struct MarkdownLists {
         // TAB: indent list items (skip in code blocks)
         if replacementString == "\t" && !isInCodeBlock {
             guard listsEnabled else { return true }
-            let nsText = textView.string as NSString
+            guard let listItem,
+                  let source = sourceListItem(listItem, in: textView.string as NSString) else {
+                return true
+            }
             let insertionLocation = affectedCharRange.location
-            let safeLocTAB = min(affectedCharRange.location, nsText.length)
-            let currentLineRange = nsText.lineRange(for: NSRange(location: safeLocTAB, length: 0))
-            let currentLine = nsText.substring(with: currentLineRange)
-            if MarkdownLists.listRegex.firstMatch(in: currentLine, range: NSRange(location: 0, length: currentLine.utf16.count)) != nil {
-                if let wsMatch = MarkdownLists.leadingWhitespaceRegex.firstMatch(in: currentLine, range: NSRange(location: 0, length: currentLine.utf16.count)) {
-                    let ws = (currentLine as NSString).substring(with: wsMatch.range)
-                    let level = MarkdownLists.indentLevel(from: ws)
-                    if level >= MarkdownEditorConfiguration.default.lists.maximumNestingLevel {
-                        return false
-                    }
-                }
-                MarkdownLists.performEdit(textView, replace: NSRange(location: currentLineRange.location, length: 0), with: "\t")
-                textView.setSelectedRange(NSRange(location: insertionLocation + 1, length: 0))
-                return false
-            }
-            if MarkdownLists.dashNoSpaceRegex.firstMatch(in: currentLine, range: NSRange(location: 0, length: currentLine.utf16.count)) != nil {
-                if let wsMatch = MarkdownLists.leadingWhitespaceRegex.firstMatch(in: currentLine, range: NSRange(location: 0, length: currentLine.utf16.count)) {
-                    let ws = (currentLine as NSString).substring(with: wsMatch.range)
-                    let level = MarkdownLists.indentLevel(from: ws)
-                    if level >= MarkdownEditorConfiguration.default.lists.maximumNestingLevel { return false }
-                }
-                MarkdownLists.performEdit(textView, replace: NSRange(location: currentLineRange.location, length: 0), with: "\t")
-                textView.setSelectedRange(NSRange(location: insertionLocation + 1, length: 0))
-                return false
-            }
-            return true
+            let policy = activeConfig.lists.indentPolicy
+            guard nestingLevel(in: source.indentation, policy: policy)
+                    < activeConfig.lists.maximumNestingLevel else { return false }
+            let unit = indentUnit(for: policy)
+            guard MarkdownLists.performEdit(
+                textView,
+                replace: NSRange(location: source.semantic.range.location, length: 0),
+                with: unit
+            ) else { return false }
+            textView.setSelectedRange(NSRange(
+                location: insertionLocation + unit.utf16.count,
+                length: 0
+            ))
+            return false
         }
 
         // ENTER: list continuation/outdent
@@ -287,46 +379,25 @@ struct MarkdownLists {
                 return false
             }
 
-            let listLine = nsText.substring(with: currentLineRange)
-            if let match = MarkdownLists.listRegex.firstMatch(in: listLine, range: NSRange(location: 0, length: listLine.utf16.count)) {
-                let contentStart = match.range.location + match.range.length
-                let contentLength = listLine.utf16.count - contentStart
-                let contentRangeLocal = NSRange(location: contentStart, length: contentLength)
-                let contentText = (listLine as NSString).substring(with: contentRangeLocal).trimmingCharacters(in: .whitespacesAndNewlines)
-                if contentText.isEmpty {
+            if let listItem,
+               let source = sourceListItem(listItem, in: nsText) {
+                if source.isEmpty {
                     return removeLinePrefixAndExit(
                         textView: textView,
                         currentLineRange: currentLineRange,
-                        prefixLength: match.range.location + match.range.length
+                        prefixLength: source.prefixRange.length
                     )
                 }
-                let leadingWhitespace: String
-                if let wsMatch = MarkdownLists.leadingWhitespaceRegex.firstMatch(in: listLine, range: NSRange(location: 0, length: listLine.utf16.count)) {
-                    leadingWhitespace = (listLine as NSString).substring(with: wsMatch.range)
-                } else {
-                    leadingWhitespace = ""
-                }
-                let markerRaw = (listLine as NSString).substring(with: match.range(at: 1))
-                let marker = markerRaw.trimmingCharacters(in: .whitespaces)
-                let hasCheckbox = marker.range(of: #"\[[ xX]\]"#, options: .regularExpression) != nil
-                let newListItem: String
-                if match.range(at: 2).location != NSNotFound,
-                   let number = Int((listLine as NSString).substring(with: match.range(at: 2))) {
-                    if hasCheckbox {
-                        newListItem = "\n" + leadingWhitespace + "\(number + 1). [ ] "
-                    } else {
-                        newListItem = "\n" + leadingWhitespace + "\(number + 1). "
-                    }
-                } else {
-                    // Continue with the user's marker char (legacy `•` → `-`), keeping leading whitespace.
-                    let bulletChar = (marker.first == "•") ? "-" : String(marker.prefix(1))
-                    if hasCheckbox {
-                        newListItem = "\n" + leadingWhitespace + bulletChar + " [ ] "
-                    } else {
-                        newListItem = "\n" + leadingWhitespace + bulletChar + " "
-                    }
-                }
-                MarkdownLists.performEdit(textView, replace: affectedCharRange, with: newListItem)
+                let newListItem = "\n" + continuationPrefix(for: source)
+                guard MarkdownLists.performEdit(
+                    textView,
+                    replace: affectedCharRange,
+                    with: newListItem
+                ) else { return false }
+                textView.setSelectedRange(NSRange(
+                    location: affectedCharRange.location + newListItem.utf16.count,
+                    length: 0
+                ))
                 return false
             }
         }

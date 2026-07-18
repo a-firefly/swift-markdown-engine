@@ -176,6 +176,7 @@ public struct MdnoteStyleSheet: Sendable {
             ),
             lists: ListStyle(
                 autoClosePairsEnabled: behavior.autoClosePairsEnabled,
+                indentPolicy: .spaces(2),
                 lineHeight: metrics.bodyLineHeight,
                 unorderedIndentation: .sourceWhitespace(
                     minimumSpaces: metrics.unorderedListMinimumIndentSpaces

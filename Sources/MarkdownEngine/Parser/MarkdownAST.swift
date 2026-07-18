@@ -200,6 +200,13 @@ enum DocumentAST {
         return .list(range: range, items: items)
     }
 
+    /// Builds the semantic item for a line already classified as part of a
+    /// list block. Input handlers receive this value from ParsedDocument and
+    /// never need to recognize list syntax independently.
+    static func listItem(in lineRange: NSRange, text: NSString) -> ListItem {
+        listItem(lineRange, text, scoped: false)
+    }
+
     /// Parse one list-item line: indent, marker, optional task checkbox, inline content.
     private static func listItem(_ lineRange: NSRange, _ ns: NSString, scoped: Bool = true, registry: ExtensionRegistry = .empty) -> ListItem {
         let end = NSMaxRange(lineRange)

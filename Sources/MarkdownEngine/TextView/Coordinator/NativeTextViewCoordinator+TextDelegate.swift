@@ -16,6 +16,21 @@ import AppKit
 
 extension NativeTextViewCoordinator {
 
+    private func semanticListItem(
+        at location: Int,
+        in text: NSString,
+        parsed: ParsedDocument
+    ) -> ListItem? {
+        guard text.length > 0 else { return nil }
+        let safeLocation = min(max(location, 0), text.length)
+        let lineRange = text.lineRange(for: NSRange(location: safeLocation, length: 0))
+        guard lineRange.length > 0,
+              parsed.blocks.contains(where: { block in
+                  block.kind == .list && NSLocationInRange(lineRange.location, block.range)
+              }) else { return nil }
+        return DocumentAST.listItem(in: lineRange, text: text)
+    }
+
     func armTSMBlockExitSuppression(location: Int, removedPrefix: String) {
         guard !removedPrefix.isEmpty else { return }
         tsmBlockExitSuppressionGeneration &+= 1
@@ -767,8 +782,16 @@ extension NativeTextViewCoordinator {
                 return false
             }
 
-            return MarkdownInputHandler.handleListInsertion(textView: textView, affectedCharRange: affectedCharRange,
-                                                            replacementString: replacementString, codeTokens: parsed.codeTokens)
+            let listItem = (replacementString == "\n" || replacementString == "\t")
+                ? semanticListItem(at: affectedCharRange.location, in: preNS, parsed: parsed)
+                : nil
+            return MarkdownInputHandler.handleListInsertion(
+                textView: textView,
+                affectedCharRange: affectedCharRange,
+                replacementString: replacementString,
+                codeTokens: parsed.codeTokens,
+                listItem: listItem
+            )
         }
     }
 
@@ -776,7 +799,16 @@ extension NativeTextViewCoordinator {
         // Raw mode: default key handling (no ⇧⇥ outdent, no preview routing).
         if configuration.rawSourceMode { return false }
         if commandSelector == #selector(NSResponder.insertBacktab(_:)) {
-            return handleBacktab(textView)
+            let text = textView.string as NSString
+            let parsed = parsedDocument(for: textView.string)
+            return handleBacktab(
+                textView,
+                listItem: semanticListItem(
+                    at: textView.selectedRange().location,
+                    in: text,
+                    parsed: parsed
+                )
+            )
         }
         // While an inline [[…]] / ![[…]] preview is open, route ↑/↓/Enter/Esc to the embedder's
         // autocomplete list (it returns true to consume the key; false → normal editor handling).
@@ -890,48 +922,34 @@ extension NativeTextViewCoordinator {
         }
     }
 
-    func handleBacktab(_ textView: NSTextView) -> Bool {
+    func handleBacktab(_ textView: NSTextView, listItem: ListItem? = nil) -> Bool {
+        guard configuration.lists.helpersEnabled else { return false }
         let nsText = textView.string as NSString
         let caretLoc = textView.selectedRange().location
-        let lineRange = nsText.lineRange(for: NSRange(location: caretLoc, length: 0))
-        let line = nsText.substring(with: lineRange)
-
-        let pattern = #"^([\t ]*)((\d+)\.|[-•*+])\s"#
-        let regex = try? NSRegularExpression(pattern: pattern)
-        if let regex = regex,
-           let match = regex.firstMatch(in: line, range: NSRange(location: 0, length: line.utf16.count)) {
-            let wsRangeLocal = match.range(at: 1)
-            let wsString = (line as NSString).substring(with: wsRangeLocal)
-            let wsDocStart = lineRange.location + wsRangeLocal.location
-            let depth = MarkdownLists.indentLevel(from: wsString)
-            // Legacy `\t• ` top-level depth=1 (synthetic tab); new format depth=0.
-            let markerString = (line as NSString).substring(with: match.range(at: 2))
-            let isLegacyBulletGlyph = markerString.first == "•"
-            let minDepth = isLegacyBulletGlyph ? 1 : 0
-            if depth <= minDepth {
-                return true
-            }
-
-            if wsRangeLocal.length > 0 {
-                if wsString.hasPrefix("\t") {
-                    MarkdownLists.performEdit(textView, replace: NSRange(location: wsDocStart, length: 1), with: "")
-                    textView.setSelectedRange(NSRange(location: max(0, caretLoc - 1), length: 0))
-                    return true
-                } else {
-                    var removeCount = 0
-                    for ch in wsString {
-                        if ch == " " && removeCount < 2 { removeCount += 1 } else { break }
-                    }
-                    if removeCount == 0 { removeCount = min(2, wsRangeLocal.length) }
-                    MarkdownLists.performEdit(textView, replace: NSRange(location: wsDocStart, length: removeCount), with: "")
-                    textView.setSelectedRange(NSRange(location: max(0, caretLoc - removeCount), length: 0))
-                    return true
-                }
-            } else {
-                return true
-            }
+        if let listItem {
+            let indentationRange = NSRange(
+                location: listItem.range.location,
+                length: listItem.marker.location - listItem.range.location
+            )
+            let indentation = nsText.substring(with: indentationRange)
+            guard let removeCount = MarkdownLists.outdentLength(
+                in: indentation,
+                policy: configuration.lists.indentPolicy
+            ) else { return true }
+            guard MarkdownLists.performEdit(
+                textView,
+                replace: NSRange(location: listItem.range.location, length: removeCount),
+                with: ""
+            ) else { return true }
+            textView.setSelectedRange(NSRange(
+                location: max(listItem.range.location, caretLoc - removeCount),
+                length: 0
+            ))
+            return true
         }
 
+        let lineRange = nsText.lineRange(for: NSRange(location: caretLoc, length: 0))
+        let line = nsText.substring(with: lineRange)
         if line.hasPrefix("\t") {
             MarkdownLists.performEdit(textView, replace: NSRange(location: lineRange.location, length: 1), with: "")
             textView.setSelectedRange(NSRange(location: max(0, caretLoc - 1), length: 0))

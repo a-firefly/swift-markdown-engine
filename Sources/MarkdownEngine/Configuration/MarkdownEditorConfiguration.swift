@@ -302,6 +302,14 @@ public enum UnorderedListIndentation: Sendable, Equatable {
     case sourceWhitespace(minimumSpaces: Int)
 }
 
+/// Controls which source text Tab writes for one list nesting level.
+public enum ListIndentPolicy: Sendable, Equatable {
+    /// Write one tab character (upstream default).
+    case tab
+    /// Write a fixed number of spaces.
+    case spaces(Int)
+}
+
 /// Behavior toggles and metrics for ordered / unordered list editing.
 public struct ListStyle: Sendable {
     /// Master switch for list-related editing helpers (auto-continue,
@@ -314,6 +322,8 @@ public struct ListStyle: Sendable {
     public var indentPerLevel: CGFloat
     /// Maximum nesting level reachable by pressing Tab inside a list.
     public var maximumNestingLevel: Int
+    /// Source-text unit written by Tab and removed by Shift-Tab.
+    public var indentPolicy: ListIndentPolicy
     /// Extra line height added on top of the default to give list items room.
     public var extraLineHeight: CGFloat
     /// Optional absolute list line height. nil preserves the upstream
@@ -330,6 +340,7 @@ public struct ListStyle: Sendable {
         autoClosePairsEnabled: Bool = true,
         indentPerLevel: CGFloat = 27.5,
         maximumNestingLevel: Int = 3,
+        indentPolicy: ListIndentPolicy = .tab,
         extraLineHeight: CGFloat = 2,
         lineHeight: CGFloat? = nil,
         unorderedIndentation: UnorderedListIndentation = .nestingLevels,
@@ -339,6 +350,7 @@ public struct ListStyle: Sendable {
         self.autoClosePairsEnabled = autoClosePairsEnabled
         self.indentPerLevel = indentPerLevel
         self.maximumNestingLevel = maximumNestingLevel
+        self.indentPolicy = indentPolicy
         self.extraLineHeight = extraLineHeight
         self.lineHeight = lineHeight
         self.unorderedIndentation = unorderedIndentation
