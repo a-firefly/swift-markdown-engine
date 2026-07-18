@@ -19,6 +19,7 @@ enum MarkdownInputHandler {
         affectedCharRange: NSRange,
         replacementString: String?,
         codeTokens: [MarkdownToken]? = nil,
+        codeBlock: CodeBlockNode? = nil,
         listItem: ListItem? = nil,
         blockquoteLine: BlockquoteLine? = nil
     ) -> Bool {
@@ -30,7 +31,8 @@ enum MarkdownInputHandler {
         }
         return MarkdownLists.handleInsertion(textView: textView, affectedCharRange: affectedCharRange,
                                              replacementString: replacementString, isInsideCodeBlock: isInsideCodeBlock,
-                                             listItem: listItem, blockquoteLine: blockquoteLine)
+                                             codeBlock: codeBlock, listItem: listItem,
+                                             blockquoteLine: blockquoteLine)
     }
 
     // MARK: - Block LaTeX Auto-Wrap

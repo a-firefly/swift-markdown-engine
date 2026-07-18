@@ -50,6 +50,20 @@ extension NativeTextViewCoordinator {
         return DocumentAST.blockquoteLine(in: lineRange, text: text)
     }
 
+    private func semanticCodeBlock(
+        at location: Int,
+        in text: NSString,
+        parsed: ParsedDocument
+    ) -> CodeBlockNode? {
+        let safeLocation = min(max(location, 0), text.length)
+        guard let block = parsed.blocks.first(where: { block in
+            block.kind == .fencedCode
+                && safeLocation >= block.range.location
+                && safeLocation <= NSMaxRange(block.range)
+        }) else { return nil }
+        return DocumentAST.codeBlock(in: block.range, text: text)
+    }
+
     private func semanticThematicBreakRange(
         at location: Int,
         in text: NSString,
@@ -862,6 +876,13 @@ extension NativeTextViewCoordinator {
             let listItem = (replacementString == "\n" || replacementString == "\t")
                 ? semanticListItem(at: affectedCharRange.location, in: preNS, parsed: parsed)
                 : nil
+            let codeBlock = replacementString == "\n"
+                ? semanticCodeBlock(
+                    at: affectedCharRange.location,
+                    in: preNS,
+                    parsed: parsed
+                )
+                : nil
             let blockquoteLine = replacementString == "\n"
                 ? semanticBlockquoteLine(
                     at: affectedCharRange.location,
@@ -874,6 +895,7 @@ extension NativeTextViewCoordinator {
                 affectedCharRange: affectedCharRange,
                 replacementString: replacementString,
                 codeTokens: parsed.codeTokens,
+                codeBlock: codeBlock,
                 listItem: listItem,
                 blockquoteLine: blockquoteLine
             )

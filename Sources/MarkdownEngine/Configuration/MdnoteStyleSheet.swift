@@ -80,6 +80,10 @@ public struct MdnoteMetrics: Sendable {
     public var bodyFontSize: CGFloat
     public var bodyLineHeight: CGFloat
     public var inlineCodeFontSize: CGFloat
+    public var codeBlockFontSize: CGFloat
+    public var codeBlockLineHeight: CGFloat
+    public var codeBlockParagraphSpacing: CGFloat
+    public var codeBlockHorizontalIndent: CGFloat
     public var headingFontSizes: [CGFloat]
     public var headingLineHeights: [CGFloat]
     public var headingTopSpacingEm: [CGFloat]
@@ -96,6 +100,10 @@ public struct MdnoteMetrics: Sendable {
         bodyFontSize: CGFloat = 15,
         bodyLineHeight: CGFloat = 27,
         inlineCodeFontSize: CGFloat = 14,
+        codeBlockFontSize: CGFloat = 14,
+        codeBlockLineHeight: CGFloat = 27,
+        codeBlockParagraphSpacing: CGFloat = 2,
+        codeBlockHorizontalIndent: CGFloat = 12,
         headingFontSizes: [CGFloat] = [34, 28, 24, 20, 18, 16],
         headingLineHeights: [CGFloat] = [68, 56, 48, 40, 36, 32],
         headingTopSpacingEm: [CGFloat] = [0, 0, 0, 0, 0, 0],
@@ -111,6 +119,10 @@ public struct MdnoteMetrics: Sendable {
         self.bodyFontSize = bodyFontSize
         self.bodyLineHeight = bodyLineHeight
         self.inlineCodeFontSize = inlineCodeFontSize
+        self.codeBlockFontSize = codeBlockFontSize
+        self.codeBlockLineHeight = codeBlockLineHeight
+        self.codeBlockParagraphSpacing = codeBlockParagraphSpacing
+        self.codeBlockHorizontalIndent = codeBlockHorizontalIndent
         self.headingFontSizes = headingFontSizes
         self.headingLineHeights = headingLineHeights
         self.headingTopSpacingEm = headingTopSpacingEm
@@ -182,6 +194,7 @@ public struct MdnoteStyleSheet: Sendable {
 
     public func editorConfiguration(
         services: MarkdownEditorServices = .default,
+        useSyntaxHighlighterCodeBlockBackground: Bool = false,
         extensions: [any MarkdownExtension] = []
     ) -> MarkdownEditorConfiguration {
         MarkdownEditorConfiguration(
@@ -190,6 +203,16 @@ public struct MdnoteStyleSheet: Sendable {
             markers: MarkerStyle(
                 hiddenMarkerFontSize: behavior.hiddenMarkerFontSize,
                 inlineCodeMarkerAlpha: behavior.inlineCodeMarkerAlpha
+            ),
+            codeBlock: CodeBlockStyle(
+                fontSize: metrics.codeBlockFontSize,
+                lineHeight: metrics.codeBlockLineHeight,
+                foregroundColor: theme.codeBlockText,
+                backgroundColor: useSyntaxHighlighterCodeBlockBackground
+                    ? nil
+                    : theme.codeBlockBackground,
+                paragraphSpacing: metrics.codeBlockParagraphSpacing,
+                horizontalIndent: metrics.codeBlockHorizontalIndent
             ),
             inlineCode: InlineCodeStyle(
                 fontSize: metrics.inlineCodeFontSize,

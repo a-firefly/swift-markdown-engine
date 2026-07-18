@@ -245,6 +245,15 @@ public struct MarkerStyle: Sendable {
 public struct CodeBlockStyle: Sendable {
     /// Code-block font size as a fraction of the document base font size.
     public var fontSizeScale: CGFloat
+    /// Optional absolute code font size. When set, this takes precedence over
+    /// `fontSizeScale` so embedders can preserve fixed typography.
+    public var fontSize: CGFloat?
+    /// Optional fixed line height. `nil` preserves the code font's natural metrics.
+    public var lineHeight: CGFloat?
+    /// Optional semantic colors. `nil` preserves the syntax highlighter's
+    /// historical background and the editor's normal foreground color.
+    public var foregroundColor: NSColor?
+    public var backgroundColor: NSColor?
     /// Vertical paragraph spacing applied above and below the code block.
     public var paragraphSpacing: CGFloat
     /// Left/right indent (in points) so code blocks don't run into the gutter.
@@ -252,10 +261,18 @@ public struct CodeBlockStyle: Sendable {
 
     public init(
         fontSizeScale: CGFloat = 0.85,
+        fontSize: CGFloat? = nil,
+        lineHeight: CGFloat? = nil,
+        foregroundColor: NSColor? = nil,
+        backgroundColor: NSColor? = nil,
         paragraphSpacing: CGFloat = 2.0,
         horizontalIndent: CGFloat = 12.0
     ) {
         self.fontSizeScale = fontSizeScale
+        self.fontSize = fontSize
+        self.lineHeight = lineHeight
+        self.foregroundColor = foregroundColor
+        self.backgroundColor = backgroundColor
         self.paragraphSpacing = paragraphSpacing
         self.horizontalIndent = horizontalIndent
     }

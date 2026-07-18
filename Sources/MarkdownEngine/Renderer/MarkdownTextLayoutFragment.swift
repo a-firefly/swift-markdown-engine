@@ -52,6 +52,22 @@ enum HorizontalRuleGeometry {
     }
 }
 
+enum CodeBlockGeometry {
+    static func backgroundRect(
+        leftEdge: CGFloat,
+        minY: CGFloat,
+        maxY: CGFloat,
+        containerWidth: CGFloat
+    ) -> CGRect {
+        CGRect(
+            x: leftEdge,
+            y: minY,
+            width: max(0, containerWidth),
+            height: max(0, maxY - minY)
+        )
+    }
+}
+
 final class MarkdownTextLayoutFragment: NSTextLayoutFragment {
 
     /// Strip below an overlay block for the legacy-small scroller (~11pt) + buffer.
@@ -254,11 +270,11 @@ final class MarkdownTextLayoutFragment: NSTextLayoutFragment {
         let nsContext = NSGraphicsContext(cgContext: context, flipped: true)
         NSGraphicsContext.current = nsContext
 
-        let bgRect = CGRect(
-            x: point.x - layoutFragmentFrame.origin.x,
-            y: snappedY,
-            width: containerWidth,
-            height: snappedMaxY - snappedY
+        let bgRect = CodeBlockGeometry.backgroundRect(
+            leftEdge: point.x - layoutFragmentFrame.origin.x,
+            minY: snappedY,
+            maxY: snappedMaxY,
+            containerWidth: containerWidth
         )
 
         let selectionRects = selectionRectsInDrawCoordinates(drawPoint: point, snappedY: snappedY, snappedMaxY: snappedMaxY)
@@ -312,10 +328,10 @@ final class MarkdownTextLayoutFragment: NSTextLayoutFragment {
     }
 
     private func isCodeBlockBackgroundColor(_ color: NSColor) -> Bool {
-        let highlighter = (textLayoutManager?.textContainer?.textView as? NativeTextView)?
-            .configuration.services.syntaxHighlighter
-            ?? PlainTextSyntaxHighlighter()
-        let currentBg = highlighter.backgroundColor()
+        let configuration = (textLayoutManager?.textContainer?.textView as? NativeTextView)?
+            .configuration ?? .default
+        let currentBg = configuration.codeBlock.backgroundColor
+            ?? configuration.services.syntaxHighlighter.backgroundColor()
         guard let colorRGB = color.usingColorSpace(.deviceRGB),
               let currentBgRGB = currentBg.usingColorSpace(.deviceRGB) else { return false }
         let tolerance: CGFloat = 0.03

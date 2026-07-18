@@ -225,6 +225,7 @@ struct MarkdownLists {
         affectedCharRange: NSRange,
         replacementString: String?,
         isInsideCodeBlock: Bool? = nil,
+        codeBlock: CodeBlockNode? = nil,
         listItem: ListItem? = nil,
         blockquoteLine: BlockquoteLine? = nil
     ) -> Bool {
@@ -342,40 +343,19 @@ struct MarkdownLists {
             let nsText = textView.string as NSString
             let safeLocENTER = min(affectedCharRange.location, nsText.length)
             let currentLineRange = nsText.lineRange(for: NSRange(location: safeLocENTER, length: 0))
-            let currentLine = nsText.substring(with: currentLineRange).trimmingCharacters(in: .whitespacesAndNewlines)
-
             // Horizontal rules render via the styler; source stays literal `---` so files round-trip.
 
-            if currentLine.range(of: "^```\\w*$", options: .regularExpression) != nil {
-                // Non-overlapping ``` count before the line (what
-                // components(separatedBy:).count-1 computed, without
-                // materializing an O(doc) substring array).
-                var openingCount = 0
-                var searchLocation = 0
-                while searchLocation < currentLineRange.location {
-                    let found = nsText.range(of: "```", options: [],
-                                             range: NSRange(location: searchLocation,
-                                                            length: currentLineRange.location - searchLocation))
-                    if found.location == NSNotFound { break }
-                    openingCount += 1
-                    searchLocation = NSMaxRange(found)
-                }
-                let afterLineStart = currentLineRange.location + currentLineRange.length
-                let hasClosingAfter: Bool = {
-                    guard afterLineStart < nsText.length else { return false }
-                    let after = NSRange(location: afterLineStart, length: nsText.length - afterLineStart)
-                    return nsText.range(of: "```", options: [], range: after).location != NSNotFound
-                }()
-                let lineEnd = currentLineRange.location + max(0, currentLineRange.length - 1)
-                let cursorAtLineEnd = affectedCharRange.location >= lineEnd
-
-                if openingCount.isMultiple(of: 2) && cursorAtLineEnd && !hasClosingAfter {
-                    let insertionLocation = affectedCharRange.location
-                    let completion = "\n\n```"
-                    MarkdownLists.performEdit(textView, replace: affectedCharRange, with: completion)
-                    textView.setSelectedRange(NSRange(location: insertionLocation + 1, length: 0))
-                    return false
-                }
+            if let codeBlock,
+               codeBlock.closingMarkerRange == nil,
+               codeBlock.openingLineRange.location == currentLineRange.location,
+               codeBlock.openingMarkerRange.length == 3,
+               isSimpleFenceInfo(codeBlock, in: nsText),
+               affectedCharRange.location == openingLineContentEnd(codeBlock, in: nsText) {
+                let insertionLocation = affectedCharRange.location
+                let completion = "\n\n```"
+                MarkdownLists.performEdit(textView, replace: affectedCharRange, with: completion)
+                textView.setSelectedRange(NSRange(location: insertionLocation + 1, length: 0))
+                return false
             }
 
             // Skip structural continuation in code blocks.
@@ -436,6 +416,28 @@ struct MarkdownLists {
         }
 
         return true
+    }
+
+    /// Preserve the historical completion contract (`^```\w*$`) while using
+    /// AST ranges instead of a line regex and a whole-document fence census.
+    private static func isSimpleFenceInfo(_ node: CodeBlockNode, in text: NSString) -> Bool {
+        guard let info = node.infoRange else {
+            return NSMaxRange(node.openingMarkerRange) == openingLineContentEnd(node, in: text)
+        }
+        guard info.location == NSMaxRange(node.openingMarkerRange),
+              NSMaxRange(info) == openingLineContentEnd(node, in: text) else { return false }
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "_"))
+        return text.substring(with: info).unicodeScalars.allSatisfy { allowed.contains($0) }
+    }
+
+    private static func openingLineContentEnd(_ node: CodeBlockNode, in text: NSString) -> Int {
+        var end = NSMaxRange(node.openingLineRange)
+        while end > node.openingLineRange.location {
+            let character = text.character(at: end - 1)
+            guard character == 0x0A || character == 0x0D else { break }
+            end -= 1
+        }
+        return end
     }
 
     /// Handles deletion only at semantic list boundaries. `currentItem` and

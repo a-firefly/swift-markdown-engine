@@ -35,15 +35,18 @@ enum MarkdownASTStyler {
         let baseFont = NSFont(name: fontName, size: fontSize) ?? .systemFont(ofSize: fontSize)
         let baseLineHeight = ceil(baseFont.ascender - baseFont.descender + baseFont.leading)
         let baseParagraphSpacing = ceil(baseLineHeight * configuration.paragraph.spacingFactor)
-        let codeFontSize = round(fontSize * configuration.codeBlock.fontSizeScale)
+        let codeFontSize = configuration.codeBlock.fontSize
+            ?? round(fontSize * configuration.codeBlock.fontSizeScale)
         let inlineCodeFontSize = configuration.inlineCode.fontSize
             ?? round(fontSize * configuration.inlineCode.fontSizeScale)
         let hiddenSize = configuration.markers.hiddenMarkerFontSize
         let ns = text as NSString
         let codeFont = configuration.services.syntaxHighlighter.codeFont(size: codeFontSize)
         let inlineCodeFont = configuration.services.syntaxHighlighter.codeFont(size: inlineCodeFontSize)
-        let syntaxBackground = configuration.services.syntaxHighlighter.backgroundColor()
-        let codeLineHeight = ceil(codeFont.ascender - codeFont.descender + codeFont.leading)
+        let syntaxBackground = configuration.codeBlock.backgroundColor
+            ?? configuration.services.syntaxHighlighter.backgroundColor()
+        let codeLineHeight = configuration.codeBlock.lineHeight
+            ?? ceil(codeFont.ascender - codeFont.descender + codeFont.leading)
         let codePara = NSMutableParagraphStyle()
         codePara.lineBreakMode = .byCharWrapping
         codePara.lineSpacing = 0
@@ -61,6 +64,7 @@ enum MarkdownASTStyler {
             baseLineHeight: baseLineHeight,
             baseParagraphSpacing: baseParagraphSpacing,
             codeFont: codeFont,
+            codeForeground: configuration.codeBlock.foregroundColor ?? configuration.theme.bodyText,
             codeBackground: syntaxBackground,
             codeParagraphStyle: codePara,
             inlineCodeFont: inlineCodeFont,
@@ -107,7 +111,7 @@ enum MarkdownASTStyler {
         }
         for block in blocks {
             switch block {
-            case .codeBlock(let range): ranges.append(range)
+            case .codeBlock(let node): ranges.append(node.range)
             case .paragraph(_, let inlines), .heading(_, _, _, let inlines), .blockquote(_, _, let inlines):
                 walk(inlines)
             case .list(_, let items):
@@ -439,6 +443,7 @@ enum MarkdownASTStyler {
         let baseLineHeight: CGFloat
         let baseParagraphSpacing: CGFloat
         let codeFont: NSFont
+        let codeForeground: NSColor
         let codeBackground: NSColor
         let codeParagraphStyle: NSParagraphStyle
         let inlineCodeFont: NSFont
@@ -524,8 +529,8 @@ enum MarkdownASTStyler {
                 styleInlines(item.inlines, font: font, ctx: ctx, into: &attrs)
             }
 
-        case .codeBlock(let range):
-            styleCodeBlock(range: range, ctx: ctx, into: &attrs)
+        case .codeBlock(let node):
+            styleCodeBlock(node, ctx: ctx, into: &attrs)
         case .thematicBreak(let node):
             styleThematicBreak(node, ctx: ctx, into: &attrs)
         case .ext(let node):
@@ -620,53 +625,30 @@ enum MarkdownASTStyler {
         }
     }
 
-    private static func styleCodeBlock(range: NSRange, ctx: Ctx, into attrs: inout [StyledRange]) {
-        let parts = codeBlockParts(range, ctx.ns)
-        attrs.append((parts.codeRange, [
-            .font: ctx.codeFont, .backgroundColor: ctx.codeBackground, .paragraphStyle: ctx.codeParagraphStyle,
+    private static func styleCodeBlock(_ node: CodeBlockNode, ctx: Ctx, into attrs: inout [StyledRange]) {
+        attrs.append((node.presentationRange, [
+            .font: ctx.codeFont,
+            .foregroundColor: ctx.codeForeground,
+            .backgroundColor: ctx.codeBackground,
+            .paragraphStyle: ctx.codeParagraphStyle,
         ]))
         // Suppress spell-check underlines on the whole fenced block — code is not prose.
-        attrs.append((parts.codeRange, [.spellingState: 0]))
-        let codeContent = ctx.ns.substring(with: parts.content)
+        attrs.append((node.presentationRange, [.spellingState: 0]))
+        let codeContent = ctx.ns.substring(with: node.contentRange)
         if !codeContent.isEmpty,
-           let highlighted = ctx.config.services.syntaxHighlighter.highlight(code: codeContent, language: parts.language) {
+           let highlighted = ctx.config.services.syntaxHighlighter.highlight(code: codeContent, language: node.language) {
             highlighted.enumerateAttributes(in: NSRange(location: 0, length: highlighted.length)) { a, r, _ in
                 guard let fg = a[.foregroundColor] else { return }
-                attrs.append((NSRange(location: parts.content.location + r.location, length: r.length), [.foregroundColor: fg]))
+                attrs.append((NSRange(location: node.contentRange.location + r.location, length: r.length), [.foregroundColor: fg]))
             }
         }
-        // Use the whole block range (not codeRange): an incomplete fence collapses codeRange to the ```.
-        let markerAttrs: [NSAttributedString.Key: Any] = ctx.isActive(range)
+        let markerAttrs: [NSAttributedString.Key: Any] = ctx.isActive(node.range)
             ? [.foregroundColor: ctx.theme.mutedText, .font: ctx.codeFont]
             : [.foregroundColor: NSColor.clear, .font: ctx.codeFont]   // hiddenMarkerFont == codeFont
-        attrs.append((parts.openFence, markerAttrs))
-        attrs.append((parts.closeFence, markerAttrs))
-    }
-
-    /// Split a fenced-code range into open fence (+language), content, close fence, and language.
-    private static func codeBlockParts(_ range: NSRange, _ ns: NSString)
-        -> (codeRange: NSRange, openFence: NSRange, content: NSRange, closeFence: NSRange, language: String?) {
-        let start = range.location
-        let end = NSMaxRange(range)
-        var openEnd = start
-        while openEnd < end, ns.character(at: openEnd) != 0x0A { openEnd += 1 }
-        if openEnd < end { openEnd += 1 }
-        let openFence = NSRange(location: start, length: openEnd - start)
-
-        let lastLine = ns.lineRange(for: NSRange(location: max(start, end - 1), length: 0))
-        var bt = lastLine.location
-        while bt < NSMaxRange(lastLine), ns.character(at: bt) == 0x60 { bt += 1 }
-        let closeFence = NSRange(location: lastLine.location, length: bt - lastLine.location)
-        let codeRange = NSRange(location: start, length: NSMaxRange(closeFence) - start)
-        let content = NSRange(location: openEnd, length: max(0, lastLine.location - openEnd))
-
-        var language: String?
-        if openFence.length > 3 {
-            let raw = ns.substring(with: NSRange(location: start + 3, length: openFence.length - 3))
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            language = raw.isEmpty ? nil : raw
+        attrs.append((node.openingLineRange, markerAttrs))
+        if let closingMarkerRange = node.closingMarkerRange {
+            attrs.append((closingMarkerRange, markerAttrs))
         }
-        return (codeRange, openFence, content, closeFence, language)
     }
 
     // MARK: - Inlines (composing)

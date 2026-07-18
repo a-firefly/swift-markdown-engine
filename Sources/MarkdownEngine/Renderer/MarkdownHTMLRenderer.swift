@@ -56,8 +56,8 @@ public enum MarkdownHTMLRenderer {
         case .list(_, let items):
             return renderList(items: items, ns: ns, env: env)
 
-        case .codeBlock(let range):
-            return renderCodeBlock(range: range, ns: ns)
+        case .codeBlock(let node):
+            return renderCodeBlock(node, ns: ns)
 
         case .blockLatex(let range):
             return "<pre>\(escape(ns.substring(with: range).trimmingCharacters(in: .newlines)))</pre>"
@@ -138,33 +138,30 @@ public enum MarkdownHTMLRenderer {
         return "<li>\(content)</li>"
     }
 
-    /// Fenced code: drop the opening ```lang / closing ``` fence lines, escape body.
-    private static func renderCodeBlock(range: NSRange, ns: NSString) -> String {
-        let raw = ns.substring(with: range)
-        var lines = raw.components(separatedBy: "\n")
-        if lines.last == "" { lines.removeLast() }   // drop trailing-newline artifact
-
-        let language = fenceLanguage(lines.first ?? "")
-        var body = Array(lines.dropFirst())
-        if let last = body.last, isFenceLine(last) { body.removeLast() }
-
-        let escaped = escape(body.joined(separator: "\n"))
-        if let language, !language.isEmpty {
+    /// Fenced code consumes the AST-projected body and info string; export does
+    /// not split or identify fence lines again.
+    private static func renderCodeBlock(_ node: CodeBlockNode, ns: NSString) -> String {
+        var bodyRange = node.contentRange
+        // The line terminator immediately before a closing fence separates the
+        // delimiter from the body. Remove exactly one terminator, preserving
+        // deliberate blank lines inside the code.
+        if node.closingLineRange != nil, bodyRange.length > 0 {
+            let last = ns.character(at: NSMaxRange(bodyRange) - 1)
+            if last == 0x0A {
+                bodyRange.length -= 1
+                if bodyRange.length > 0,
+                   ns.character(at: NSMaxRange(bodyRange) - 1) == 0x0D {
+                    bodyRange.length -= 1
+                }
+            } else if last == 0x0D {
+                bodyRange.length -= 1
+            }
+        }
+        let escaped = escape(ns.substring(with: bodyRange))
+        if let language = node.language, !language.isEmpty {
             return "<pre><code class=\"language-\(escape(language))\">\(escaped)</code></pre>"
         }
         return "<pre><code>\(escaped)</code></pre>"
-    }
-
-    /// The parser only produces column-0 backtick fences (BlockParser.isFence),
-    /// so match that contract when stripping the closing fence line.
-    private static func isFenceLine(_ line: String) -> Bool {
-        line.hasPrefix("```")
-    }
-
-    /// Language info-string from an opening fence line (chars after the backticks).
-    private static func fenceLanguage(_ line: String) -> String? {
-        let lang = line.drop { $0 == "`" }.trimmingCharacters(in: .whitespaces)
-        return lang.isEmpty ? nil : lang
     }
 
     private static func renderTable(range: NSRange, ns: NSString) -> String {

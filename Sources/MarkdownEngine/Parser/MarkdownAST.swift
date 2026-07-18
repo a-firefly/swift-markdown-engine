@@ -43,6 +43,22 @@ struct ThematicBreakNode: Equatable {
     let markerRange: NSRange
 }
 
+/// One built-in backtick-fenced code block. All ranges are absolute UTF-16
+/// document ranges, so Presentation, Input and export do not need to split the
+/// source a second time. A missing closing fence represents an open block that
+/// runs to EOF.
+struct CodeBlockNode: Equatable {
+    let range: NSRange
+    let presentationRange: NSRange
+    let openingLineRange: NSRange
+    let openingMarkerRange: NSRange
+    let infoRange: NSRange?
+    let contentRange: NSRange
+    let closingLineRange: NSRange?
+    let closingMarkerRange: NSRange?
+    let language: String?
+}
+
 /// An extension-supplied fenced block. `closeFence` is nil when the block is
 /// unclosed (it then runs to the end of the document, like an open ``` fence).
 struct ExtensionBlockNode: Equatable {
@@ -60,7 +76,7 @@ indirect enum BlockNode: Equatable {
     case heading(level: Int, range: NSRange, markers: [NSRange], inlines: [InlineNode])
     case blockquote(range: NSRange, lines: [BlockquoteLine], inlines: [InlineNode])
     case list(range: NSRange, items: [ListItem])
-    case codeBlock(range: NSRange)
+    case codeBlock(CodeBlockNode)
     case blockLatex(range: NSRange)
     case table(range: NSRange)
     case thematicBreak(ThematicBreakNode)
@@ -70,9 +86,11 @@ indirect enum BlockNode: Equatable {
     var range: NSRange {
         switch self {
         case .paragraph(let r, _), .heading(_, let r, _, _), .blockquote(let r, _, _),
-             .list(let r, _), .codeBlock(let r), .blockLatex(let r), .table(let r),
+             .list(let r, _), .blockLatex(let r), .table(let r),
              .blank(let r):
             return r
+        case .codeBlock(let node):
+            return node.range
         case .thematicBreak(let node):
             return node.range
         case .ext(let node):
@@ -135,7 +153,7 @@ enum DocumentAST {
         case .list:
             return list(block.range, ns, scoped: scoped, registry: registry)
         case .fencedCode:
-            return .codeBlock(range: block.range)
+            return .codeBlock(codeBlock(in: block.range, text: ns))
         case .blockLatex:
             return .blockLatex(range: block.range)
         case .table:
@@ -182,6 +200,106 @@ enum DocumentAST {
                 length: markerEnd - markerStart
             )
         )
+    }
+
+    /// Project a block already classified as fenced code into exact semantic
+    /// ranges. The block parser owns fence pairing; this function only records
+    /// the opening line, optional closing line and the body between them.
+    static func codeBlock(
+        in range: NSRange,
+        text ns: NSString
+    ) -> CodeBlockNode {
+        let start = range.location
+        let end = NSMaxRange(range)
+        let rawOpeningLine = ns.lineRange(for: NSRange(location: start, length: 0))
+        let openingLineEnd = min(NSMaxRange(rawOpeningLine), end)
+        let openingLineRange = NSRange(
+            location: start,
+            length: max(0, openingLineEnd - start)
+        )
+        let openingContentEnd = lineContentEnd(openingLineRange, in: ns)
+
+        var openingMarkerEnd = start
+        while openingMarkerEnd < openingContentEnd,
+              ns.character(at: openingMarkerEnd) == 0x60 {
+            openingMarkerEnd += 1
+        }
+        let openingMarkerRange = NSRange(
+            location: start,
+            length: openingMarkerEnd - start
+        )
+
+        var infoStart = openingMarkerEnd
+        while infoStart < openingContentEnd,
+              ns.character(at: infoStart) == space || ns.character(at: infoStart) == tab {
+            infoStart += 1
+        }
+        var infoEnd = openingContentEnd
+        while infoEnd > infoStart {
+            let character = ns.character(at: infoEnd - 1)
+            guard character == space || character == tab else { break }
+            infoEnd -= 1
+        }
+        let infoRange = infoEnd > infoStart
+            ? NSRange(location: infoStart, length: infoEnd - infoStart)
+            : nil
+
+        var closingLineRange: NSRange?
+        var closingMarkerRange: NSRange?
+        if openingLineEnd < end {
+            let rawLastLine = ns.lineRange(for: NSRange(location: end - 1, length: 0))
+            let lastLineEnd = min(NSMaxRange(rawLastLine), end)
+            let candidateLine = NSRange(
+                location: rawLastLine.location,
+                length: max(0, lastLineEnd - rawLastLine.location)
+            )
+            let candidateContentEnd = lineContentEnd(candidateLine, in: ns)
+            var markerEnd = candidateLine.location
+            while markerEnd < candidateContentEnd,
+                  ns.character(at: markerEnd) == 0x60 {
+                markerEnd += 1
+            }
+            if markerEnd - candidateLine.location >= 3 {
+                closingLineRange = candidateLine
+                closingMarkerRange = NSRange(
+                    location: candidateLine.location,
+                    length: markerEnd - candidateLine.location
+                )
+            }
+        }
+
+        let contentEnd = closingLineRange?.location ?? end
+        let contentRange = NSRange(
+            location: openingLineEnd,
+            length: max(0, contentEnd - openingLineEnd)
+        )
+        var presentationEnd = closingMarkerRange.map(NSMaxRange) ?? end
+        while presentationEnd > start, isLineBreak(ns.character(at: presentationEnd - 1)) {
+            presentationEnd -= 1
+        }
+
+        return CodeBlockNode(
+            range: range,
+            presentationRange: NSRange(
+                location: start,
+                length: max(0, presentationEnd - start)
+            ),
+            openingLineRange: openingLineRange,
+            openingMarkerRange: openingMarkerRange,
+            infoRange: infoRange,
+            contentRange: contentRange,
+            closingLineRange: closingLineRange,
+            closingMarkerRange: closingMarkerRange,
+            language: infoRange.map { ns.substring(with: $0) }
+        )
+    }
+
+    private static func lineContentEnd(_ range: NSRange, in ns: NSString) -> Int {
+        var end = NSMaxRange(range)
+        while end > range.location, isLineBreak(ns.character(at: end - 1)) {
+            end -= 1
+        }
+        return end
     }
 
     /// Split an extension fenced block into open fence line, optional closing
