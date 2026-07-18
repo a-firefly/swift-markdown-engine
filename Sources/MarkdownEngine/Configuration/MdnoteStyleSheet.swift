@@ -15,6 +15,10 @@ public struct MdnoteTheme: Sendable {
     public var codeBlockBackground: NSColor
     public var blockquoteText: NSColor
     public var blockquoteBar: NSColor
+    public var tableText: NSColor
+    public var tableHeaderText: NSColor
+    public var tableBorder: NSColor
+    public var tableHeaderBackground: NSColor
     public var horizontalRule: NSColor
     public var taskUncheckedBorder: NSColor
     public var taskCheckedFill: NSColor
@@ -34,6 +38,10 @@ public struct MdnoteTheme: Sendable {
         codeBlockBackground: NSColor = .textBackgroundColor,
         blockquoteText: NSColor = .secondaryLabelColor,
         blockquoteBar: NSColor = .separatorColor,
+        tableText: NSColor = .labelColor,
+        tableHeaderText: NSColor = .labelColor,
+        tableBorder: NSColor = .separatorColor,
+        tableHeaderBackground: NSColor = .quaternaryLabelColor,
         horizontalRule: NSColor = .separatorColor,
         taskUncheckedBorder: NSColor = .secondaryLabelColor,
         taskCheckedFill: NSColor = .systemGreen,
@@ -52,6 +60,10 @@ public struct MdnoteTheme: Sendable {
         self.codeBlockBackground = codeBlockBackground
         self.blockquoteText = blockquoteText
         self.blockquoteBar = blockquoteBar
+        self.tableText = tableText
+        self.tableHeaderText = tableHeaderText
+        self.tableBorder = tableBorder
+        self.tableHeaderBackground = tableHeaderBackground
         self.horizontalRule = horizontalRule
         self.taskUncheckedBorder = taskUncheckedBorder
         self.taskCheckedFill = taskCheckedFill
@@ -93,6 +105,11 @@ public struct MdnoteMetrics: Sendable {
     public var unorderedListBulletFontSize: CGFloat
     public var taskCheckboxSize: CGFloat
     public var taskCheckboxContentGap: CGFloat
+    public var tableCellHorizontalPadding: CGFloat
+    public var tableCellVerticalPadding: CGFloat
+    public var tableBorderWidth: CGFloat
+    public var tableMinimumColumnContentWidth: CGFloat
+    public var tableParagraphSpacingFactor: CGFloat
     public var horizontalRuleThickness: CGFloat
     public var horizontalRuleHorizontalInset: CGFloat
 
@@ -113,6 +130,11 @@ public struct MdnoteMetrics: Sendable {
         unorderedListBulletFontSize: CGFloat = 30,
         taskCheckboxSize: CGFloat = 14,
         taskCheckboxContentGap: CGFloat = 6,
+        tableCellHorizontalPadding: CGFloat = 12,
+        tableCellVerticalPadding: CGFloat = 6,
+        tableBorderWidth: CGFloat = 1,
+        tableMinimumColumnContentWidth: CGFloat = 16,
+        tableParagraphSpacingFactor: CGFloat = 0.5,
         horizontalRuleThickness: CGFloat = 1,
         horizontalRuleHorizontalInset: CGFloat = 0
     ) {
@@ -132,6 +154,11 @@ public struct MdnoteMetrics: Sendable {
         self.unorderedListBulletFontSize = unorderedListBulletFontSize
         self.taskCheckboxSize = taskCheckboxSize
         self.taskCheckboxContentGap = taskCheckboxContentGap
+        self.tableCellHorizontalPadding = tableCellHorizontalPadding
+        self.tableCellVerticalPadding = tableCellVerticalPadding
+        self.tableBorderWidth = tableBorderWidth
+        self.tableMinimumColumnContentWidth = tableMinimumColumnContentWidth
+        self.tableParagraphSpacingFactor = tableParagraphSpacingFactor
         self.horizontalRuleThickness = horizontalRuleThickness
         self.horizontalRuleHorizontalInset = horizontalRuleHorizontalInset
     }
@@ -261,6 +288,17 @@ public struct MdnoteStyleSheet: Sendable {
                 textColor: theme.blockquoteText,
                 barColor: theme.blockquoteBar,
                 italicizesText: true
+            ),
+            table: TableStyle(
+                textColor: theme.tableText,
+                headerTextColor: theme.tableHeaderText,
+                borderColor: theme.tableBorder,
+                headerBackgroundColor: theme.tableHeaderBackground,
+                cellHorizontalPadding: metrics.tableCellHorizontalPadding,
+                cellVerticalPadding: metrics.tableCellVerticalPadding,
+                borderWidth: metrics.tableBorderWidth,
+                minimumColumnContentWidth: metrics.tableMinimumColumnContentWidth,
+                paragraphSpacingFactor: metrics.tableParagraphSpacingFactor
             ),
             link: LinkStyle(
                 activeLinkAlpha: 1,

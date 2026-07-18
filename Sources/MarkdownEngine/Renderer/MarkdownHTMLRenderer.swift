@@ -62,8 +62,8 @@ public enum MarkdownHTMLRenderer {
         case .blockLatex(let range):
             return "<pre>\(escape(ns.substring(with: range).trimmingCharacters(in: .newlines)))</pre>"
 
-        case .table(let range):
-            return renderTable(range: range, ns: ns)
+        case .table(let node):
+            return renderTable(node, ns: ns)
 
         case .thematicBreak:
             return "<hr>"
@@ -164,14 +164,25 @@ public enum MarkdownHTMLRenderer {
         return "<pre><code>\(escaped)</code></pre>"
     }
 
-    private static func renderTable(range: NSRange, ns: NSString) -> String {
-        let raw = ns.substring(with: range)
-        guard let parsed = MarkdownStyler.parseTableSource(raw) else {
-            return "<pre>\(escape(raw.trimmingCharacters(in: .newlines)))</pre>"
+    /// Table rows and cells come directly from DocumentAST; export does not
+    /// split the source or infer separator alignment a second time.
+    private static func renderTable(_ node: TableNode, ns: NSString) -> String {
+        let columnCount = max(node.header.cells.count, node.alignments.count)
+        guard columnCount > 0 else {
+            return "<pre>\(escape(ns.substring(with: node.range).trimmingCharacters(in: .newlines)))</pre>"
         }
-        let head = parsed.header.map { "<th>\(escape($0))</th>" }.joined()
-        let body = parsed.rows.map { row in
-            "<tr>" + row.map { "<td>\(escape($0))</td>" }.joined() + "</tr>"
+
+        func cells(_ row: TableRowNode) -> [String] {
+            var values = row.cells.prefix(columnCount).map { ns.substring(with: $0.range) }
+            if values.count < columnCount {
+                values.append(contentsOf: repeatElement("", count: columnCount - values.count))
+            }
+            return values
+        }
+
+        let head = cells(node.header).map { "<th>\(escape($0))</th>" }.joined()
+        let body = node.rows.map { row in
+            "<tr>" + cells(row).map { "<td>\(escape($0))</td>" }.joined() + "</tr>"
         }.joined()
         return "<table><thead><tr>\(head)</tr></thead><tbody>\(body)</tbody></table>"
     }

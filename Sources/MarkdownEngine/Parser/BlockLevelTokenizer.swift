@@ -46,13 +46,13 @@ enum BlockLevelTokenizer {
         case .fencedCode:  return codeBlock(in: sub)
         case .heading:     return heading(in: sub)
         case .blockquote:  return blockquote(in: sub)
-        case .table:       return table(in: sub)
+        case .table:       return semanticTable(in: sub)
         case .blockLatex:  return blockLatex(in: sub)
         case .ext(let id): return extensionBlock(in: sub, id: id,
                                                  fence: registry.blockEntry(for: id)?.fence ?? "")
         case .paragraph, .list, .thematicBreak, .blank:
             // Safety-net table scan; tables/block LaTeX are their own blocks now, inline `$$…$$` stays plain.
-            return table(in: sub)
+            return scanTables(in: sub)
         }
     }
 
@@ -160,7 +160,24 @@ enum BlockLevelTokenizer {
 
     // MARK: - Table  (legacy header `|…|` + separator `|-…-|` + data rows)
 
-    private static func table(in s: NSString) -> [MarkdownToken] {
+    private static func semanticTable(in s: NSString) -> [MarkdownToken] {
+        guard s.length > 0 else { return [] }
+        let node = DocumentAST.table(
+            in: NSRange(location: 0, length: s.length),
+            text: s,
+            scoped: false
+        )
+        return [MarkdownToken(
+            kind: .table,
+            range: node.presentationRange,
+            contentRange: node.presentationRange,
+            markerRanges: node.markerRanges
+        )]
+    }
+
+    /// Compatibility safety net for callers that hand this tokenizer an
+    /// unclassified paragraph. The normal `.table` path consumes TableNode.
+    private static func scanTables(in s: NSString) -> [MarkdownToken] {
         let len = s.length
         var tokens: [MarkdownToken] = []
         var lineStart = 0

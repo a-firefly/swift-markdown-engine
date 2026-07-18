@@ -13,16 +13,13 @@ import Foundation
 
 extension MarkdownStyler {
 
-    enum TableAlignment {
-        case left
-        case center
-        case right
-    }
+    typealias TableAlignment = TableColumnAlignment
 
     struct ParsedTable {
         let header: [String]
         let alignments: [TableAlignment]
         let rows: [[String]]
+        let markerRanges: [NSRange]
     }
 
     /// Rendered-table image cache. A table's pixels depend only on its source,
@@ -97,6 +94,24 @@ extension MarkdownStyler {
         return prefix
     }
 
+    private static func tableStyleKey(ctx: StylingContext, appearance: NSAppearance) -> String {
+        let style = ctx.configuration.table
+        let theme = ctx.configuration.theme
+        return [
+            colorKey(style.textColor ?? theme.bodyText, under: appearance),
+            colorKey(style.headerTextColor ?? style.textColor ?? theme.bodyText, under: appearance),
+            style.borderColor.map { "set:" + colorKey($0, under: appearance) }
+                ?? "fallback-0.5:" + colorKey(theme.mutedText, under: appearance),
+            style.headerBackgroundColor.map { "set:" + colorKey($0, under: appearance) }
+                ?? "fallback-0.08:" + colorKey(theme.mutedText, under: appearance),
+            "\(style.cellHorizontalPadding)",
+            "\(style.cellVerticalPadding)",
+            "\(style.borderWidth)",
+            "\(style.minimumColumnContentWidth)",
+            "\(style.paragraphSpacingFactor)",
+        ].joined(separator: "|")
+    }
+
     /// Parse + content-hash for a table source, memoized: both are pure in
     /// the source text but were recomputed for every table on every keystroke
     /// (the non-render share of styleTables). FIFO-capped like the block token
@@ -146,7 +161,9 @@ extension MarkdownStyler {
         // highlighted under one config and literal under another — those must
         // never share a cached image.
         let extensionKey = ctx.configuration.extensionRegistry.fingerprint
-        let key = (themeKeyPrefix(ctx: ctx, appearance: appearance) + "|x\(extensionKey)|w\(widthKey)|" + source) as NSString
+        let key = (themeKeyPrefix(ctx: ctx, appearance: appearance)
+            + "|t\(tableStyleKey(ctx: ctx, appearance: appearance))"
+            + "|x\(extensionKey)|w\(widthKey)|" + source) as NSString
         if let cached = tableImageCache.object(forKey: key) {
             return (cached, false)
         }
@@ -158,7 +175,8 @@ extension MarkdownStyler {
             latex: ctx.services.latex,
             appearance: appearance,
             availableWidth: availableWidth,
-            extensions: ctx.configuration.extensions
+            extensions: ctx.configuration.extensions,
+            style: ctx.configuration.table
         )
         tableImageCache.setObject(image, forKey: key)
         return (image, true)
@@ -215,14 +233,13 @@ extension MarkdownStyler {
                 let muted = ctx.configuration.theme.mutedText
                 let body = ctx.configuration.theme.bodyText
                 attrs.append((token.range, [.foregroundColor: body, .font: ctx.baseFont]))
-                // Mute each `|` so the structure stays legible while editing.
-                let end = NSMaxRange(token.range)
-                var i = token.range.location
-                while i < end {
-                    if ctx.nsText.character(at: i) == 0x7C {   // '|'
-                        attrs.append((NSRange(location: i, length: 1), [.foregroundColor: muted]))
-                    }
-                    i += 1
+                // TableNode owns exact pipe ranges; no source recognition is
+                // repeated in the presentation pass.
+                for marker in parsed.markerRanges {
+                    attrs.append((NSRange(
+                        location: token.range.location + marker.location,
+                        length: marker.length
+                    ), [.foregroundColor: muted]))
                 }
                 continue
             }
@@ -266,8 +283,10 @@ extension MarkdownStyler {
                 rawContent: source,
                 image: image,
                 imageBounds: imageBounds,
-                paragraphSpacingBefore: ctx.baseDefaultLineHeight * 0.5,
-                paragraphSpacing: ctx.baseDefaultLineHeight * 0.5,
+                paragraphSpacingBefore: ctx.baseDefaultLineHeight
+                    * ctx.configuration.table.paragraphSpacingFactor,
+                paragraphSpacing: ctx.baseDefaultLineHeight
+                    * ctx.configuration.table.paragraphSpacingFactor,
                 alignment: .left,
                 mode: mode,
                 ctx: ctx,
@@ -285,17 +304,18 @@ extension MarkdownStyler {
     // MARK: - Parsing
 
     static func parseTableSource(_ source: String) -> ParsedTable? {
-        let rawLines = source.components(separatedBy: CharacterSet.newlines)
-        let lines = rawLines.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-        guard lines.count >= 2 else { return nil }
-
-        let header = parseTableRow(lines[0])
-        let alignments = parseTableAlignments(lines[1])
+        let ns = source as NSString
+        guard ns.length > 0 else { return nil }
+        let node = DocumentAST.table(
+            in: NSRange(location: 0, length: ns.length),
+            text: ns,
+            scoped: false
+        )
+        let header = node.header.cells.map { ns.substring(with: $0.range) }
+        let alignments = node.alignments
         guard !header.isEmpty, !alignments.isEmpty else { return nil }
 
         let columnCount = max(header.count, alignments.count)
-        let bodyLines = Array(lines.dropFirst(2))
-
         func pad<T>(_ array: [T], to count: Int, with fill: T) -> [T] {
             if array.count == count { return array }
             if array.count > count { return Array(array.prefix(count)) }
@@ -304,32 +324,16 @@ extension MarkdownStyler {
 
         let paddedHeader = pad(header, to: columnCount, with: "")
         let paddedAlign = pad(alignments, to: columnCount, with: .left)
-        let rows = bodyLines.map { pad(parseTableRow($0), to: columnCount, with: "") }
-
-        return ParsedTable(header: paddedHeader, alignments: paddedAlign, rows: rows)
-    }
-
-    private static func parseTableRow(_ line: String) -> [String] {
-        var s = line.trimmingCharacters(in: .whitespaces)
-        if s.hasPrefix("|") { s.removeFirst() }
-        if s.hasSuffix("|") { s.removeLast() }
-        return s.split(separator: "|", omittingEmptySubsequences: false).map {
-            $0.trimmingCharacters(in: .whitespaces)
+        let rows = node.rows.map { row in
+            pad(row.cells.map { ns.substring(with: $0.range) }, to: columnCount, with: "")
         }
-    }
 
-    private static func parseTableAlignments(_ line: String) -> [TableAlignment] {
-        let cells = parseTableRow(line)
-        return cells.map { cell in
-            let trimmed = cell.trimmingCharacters(in: .whitespaces)
-            let leading = trimmed.hasPrefix(":")
-            let trailing = trimmed.hasSuffix(":")
-            switch (leading, trailing) {
-            case (true, true): return .center
-            case (false, true): return .right
-            default: return .left
-            }
-        }
+        return ParsedTable(
+            header: paddedHeader,
+            alignments: paddedAlign,
+            rows: rows,
+            markerRanges: node.markerRanges
+        )
     }
 
     // MARK: - Inline-formatted cell strings
@@ -342,7 +346,8 @@ extension MarkdownStyler {
         theme: MarkdownEditorTheme,
         codeBackgroundColor: NSColor,
         latex: any LatexRenderer,
-        extensions: [any MarkdownExtension] = []
+        extensions: [any MarkdownExtension] = [],
+        textColor: NSColor? = nil
     ) -> NSAttributedString {
         let descriptor = baseFont.fontDescriptor
         let pointSize = baseFont.pointSize
@@ -358,7 +363,8 @@ extension MarkdownStyler {
             in: raw as NSString, into: out,
             font: startFont, baseDescriptor: descriptor, pointSize: pointSize,
             codeFont: codeFont, theme: theme, codeBackgroundColor: codeBackgroundColor, latex: latex,
-            extensionsByID: extensionsByID
+            extensionsByID: extensionsByID,
+            textColor: textColor ?? theme.bodyText
         )
         return out
     }
@@ -389,17 +395,18 @@ extension MarkdownStyler {
         theme: MarkdownEditorTheme,
         codeBackgroundColor: NSColor,
         latex: any LatexRenderer,
-        extensionsByID: [String: any MarkdownExtension] = [:]
+        extensionsByID: [String: any MarkdownExtension] = [:],
+        textColor: NSColor
     ) {
         func recurse(_ children: [InlineNode], _ f: NSFont) {
             appendInlineCell(children, in: ns, into: out, font: f, baseDescriptor: baseDescriptor,
                              pointSize: pointSize, codeFont: codeFont, theme: theme,
                              codeBackgroundColor: codeBackgroundColor, latex: latex,
-                             extensionsByID: extensionsByID)
+                             extensionsByID: extensionsByID, textColor: textColor)
         }
         func appendPlain(_ range: NSRange, _ f: NSFont) {
             out.append(NSAttributedString(string: ns.substring(with: range),
-                                          attributes: [.font: f, .foregroundColor: theme.bodyText]))
+                                          attributes: [.font: f, .foregroundColor: textColor]))
         }
         for node in nodes {
             switch node {
@@ -422,7 +429,7 @@ extension MarkdownStyler {
                 }
             case .code(_, let content):
                 out.append(NSAttributedString(string: ns.substring(with: content), attributes: [
-                    .font: codeFont, .backgroundColor: codeBackgroundColor, .foregroundColor: theme.bodyText
+                    .font: codeFont, .backgroundColor: codeBackgroundColor, .foregroundColor: textColor
                 ]))
             case .inlineLatex(let range, let content, _):
                 if let entry = latex.render(latex: ns.substring(with: content), fontSize: pointSize, theme: theme) {
@@ -453,30 +460,37 @@ extension MarkdownStyler {
         latex: any LatexRenderer,
         appearance: NSAppearance,
         availableWidth: CGFloat,
-        extensions: [any MarkdownExtension] = []
+        extensions: [any MarkdownExtension] = [],
+        style: TableStyle = .default
     ) -> NSImage {
         let columnCount = table.alignments.count
-        let cellHPadding: CGFloat = 12
-        let cellVPadding: CGFloat = 6
-        let borderWidth: CGFloat = 1
+        let cellHPadding = max(0, style.cellHorizontalPadding)
+        let cellVPadding = max(0, style.cellVerticalPadding)
+        let borderWidth = max(0.5, style.borderWidth)
         // Resolve under the real appearance: `.withAlphaComponent()` freezes a dynamic color otherwise.
-        func mutedColor(alpha: CGFloat) -> NSColor {
-            var resolved: NSColor = theme.mutedText
+        func resolvedColor(_ color: NSColor, fallbackAlpha: CGFloat? = nil) -> NSColor {
+            var resolved: NSColor = color
             appearance.performAsCurrentDrawingAppearance {
-                resolved = theme.mutedText.usingColorSpace(.sRGB) ?? theme.mutedText
+                resolved = color.usingColorSpace(.sRGB) ?? color
             }
-            return resolved.withAlphaComponent(alpha)
+            return fallbackAlpha.map { resolved.withAlphaComponent($0) } ?? resolved
         }
-        let borderColor = mutedColor(alpha: 0.5)
+        let borderColor = style.borderColor.map { resolvedColor($0) }
+            ?? resolvedColor(theme.mutedText, fallbackAlpha: 0.5)
+        let bodyTextColor = style.textColor.map { resolvedColor($0) }
+            ?? resolvedColor(theme.bodyText)
+        let headerTextColor = style.headerTextColor.map { resolvedColor($0) }
+            ?? bodyTextColor
         let baseLineHeight: CGFloat = ceil(baseFont.ascender - baseFont.descender + baseFont.leading)
-        let minColumnContentWidth: CGFloat = 16
+        let minColumnContentWidth = max(1, style.minimumColumnContentWidth)
 
         // Pre-format every cell so width measurement and drawing share one NSAttributedString.
         let headerCells = table.header.map {
             formattedCellString(
                 $0, baseFont: baseFont, header: true, theme: theme,
                 codeBackgroundColor: codeBackgroundColor, latex: latex,
-                extensions: extensions
+                extensions: extensions,
+                textColor: headerTextColor
             )
         }
         let bodyCells = table.rows.map { row in
@@ -484,7 +498,8 @@ extension MarkdownStyler {
                 formattedCellString(
                     $0, baseFont: baseFont, header: false, theme: theme,
                     codeBackgroundColor: codeBackgroundColor, latex: latex,
-                    extensions: extensions
+                    extensions: extensions,
+                    textColor: bodyTextColor
                 )
             }
         }
@@ -598,7 +613,8 @@ extension MarkdownStyler {
         }
 
         let alignments = table.alignments
-        let headerFill = mutedColor(alpha: 0.08)
+        let headerFill = style.headerBackgroundColor.map { resolvedColor($0) }
+            ?? resolvedColor(theme.mutedText, fallbackAlpha: 0.08)
 
         // Flipped image so AppKit handles the y-flip; a manual transform mirror would flip glyphs too.
         return NSImage(size: size, flipped: true) { _ in

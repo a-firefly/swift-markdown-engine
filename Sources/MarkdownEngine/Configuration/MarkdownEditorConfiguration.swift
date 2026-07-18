@@ -38,6 +38,7 @@ public struct MarkdownEditorConfiguration: Sendable {
     public var inlineLatex: InlineLatexStyle
     public var horizontalRule: HorizontalRuleStyle
     public var blockquote: BlockquoteStyle
+    public var table: TableStyle
     public var link: LinkStyle
     public var paragraph: ParagraphStyle
     public var caret: CaretStyle
@@ -90,6 +91,7 @@ public struct MarkdownEditorConfiguration: Sendable {
         inlineLatex: InlineLatexStyle = .default,
         horizontalRule: HorizontalRuleStyle = .default,
         blockquote: BlockquoteStyle = .default,
+        table: TableStyle = .default,
         link: LinkStyle = .default,
         paragraph: ParagraphStyle = .default,
         caret: CaretStyle = .default,
@@ -117,6 +119,7 @@ public struct MarkdownEditorConfiguration: Sendable {
         self.inlineLatex = inlineLatex
         self.horizontalRule = horizontalRule
         self.blockquote = blockquote
+        self.table = table
         self.link = link
         self.paragraph = paragraph
         self.caret = caret
@@ -654,6 +657,47 @@ public struct BlockquoteStyle: Sendable {
     }
 
     public static let `default` = BlockquoteStyle()
+}
+
+// MARK: - Tables
+
+/// Visual metrics and semantic colors for rendered GFM tables. Optional
+/// colors preserve the upstream theme-derived appearance.
+public struct TableStyle: Sendable {
+    public var textColor: NSColor?
+    public var headerTextColor: NSColor?
+    public var borderColor: NSColor?
+    public var headerBackgroundColor: NSColor?
+    public var cellHorizontalPadding: CGFloat
+    public var cellVerticalPadding: CGFloat
+    public var borderWidth: CGFloat
+    public var minimumColumnContentWidth: CGFloat
+    /// Spacing above and below a rendered table, as a base-line-height factor.
+    public var paragraphSpacingFactor: CGFloat
+
+    public init(
+        textColor: NSColor? = nil,
+        headerTextColor: NSColor? = nil,
+        borderColor: NSColor? = nil,
+        headerBackgroundColor: NSColor? = nil,
+        cellHorizontalPadding: CGFloat = 12,
+        cellVerticalPadding: CGFloat = 6,
+        borderWidth: CGFloat = 1,
+        minimumColumnContentWidth: CGFloat = 16,
+        paragraphSpacingFactor: CGFloat = 0.5
+    ) {
+        self.textColor = textColor
+        self.headerTextColor = headerTextColor
+        self.borderColor = borderColor
+        self.headerBackgroundColor = headerBackgroundColor
+        self.cellHorizontalPadding = cellHorizontalPadding
+        self.cellVerticalPadding = cellVerticalPadding
+        self.borderWidth = borderWidth
+        self.minimumColumnContentWidth = minimumColumnContentWidth
+        self.paragraphSpacingFactor = paragraphSpacingFactor
+    }
+
+    public static let `default` = TableStyle()
 }
 
 // MARK: - Links

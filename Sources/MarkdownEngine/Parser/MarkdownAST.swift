@@ -59,6 +59,44 @@ struct CodeBlockNode: Equatable {
     let language: String?
 }
 
+/// Column alignment declared by one cell in a Markdown table separator row.
+enum TableColumnAlignment: Equatable {
+    case left
+    case center
+    case right
+}
+
+/// One table cell with an exact, whitespace-trimmed source range. Inline
+/// children use absolute UTF-16 document coordinates like the rest of the AST.
+struct TableCellNode: Equatable {
+    let range: NSRange
+    let inlines: [InlineNode]
+}
+
+/// One physical table row. `contentRange` excludes the line terminator while
+/// `range` includes it; pipe markers remain exact source ranges.
+struct TableRowNode: Equatable {
+    let range: NSRange
+    let contentRange: NSRange
+    let cells: [TableCellNode]
+    let markerRanges: [NSRange]
+}
+
+/// A complete Markdown table. Presentation uses `presentationRange` to avoid
+/// collapsing the terminal newline, while export and input retain `range`.
+struct TableNode: Equatable {
+    let range: NSRange
+    let presentationRange: NSRange
+    let header: TableRowNode
+    let separator: TableRowNode
+    let alignments: [TableColumnAlignment]
+    let rows: [TableRowNode]
+
+    var markerRanges: [NSRange] {
+        header.markerRanges + separator.markerRanges + rows.flatMap(\.markerRanges)
+    }
+}
+
 /// An extension-supplied fenced block. `closeFence` is nil when the block is
 /// unclosed (it then runs to the end of the document, like an open ``` fence).
 struct ExtensionBlockNode: Equatable {
@@ -78,7 +116,7 @@ indirect enum BlockNode: Equatable {
     case list(range: NSRange, items: [ListItem])
     case codeBlock(CodeBlockNode)
     case blockLatex(range: NSRange)
-    case table(range: NSRange)
+    case table(TableNode)
     case thematicBreak(ThematicBreakNode)
     case blank(range: NSRange)
     case ext(ExtensionBlockNode)
@@ -86,12 +124,14 @@ indirect enum BlockNode: Equatable {
     var range: NSRange {
         switch self {
         case .paragraph(let r, _), .heading(_, let r, _, _), .blockquote(let r, _, _),
-             .list(let r, _), .blockLatex(let r), .table(let r),
+             .list(let r, _), .blockLatex(let r),
              .blank(let r):
             return r
         case .codeBlock(let node):
             return node.range
         case .thematicBreak(let node):
+            return node.range
+        case .table(let node):
             return node.range
         case .ext(let node):
             return node.range
@@ -104,6 +144,7 @@ enum DocumentAST {
     private static let hash: unichar = 0x23
     private static let space: unichar = 0x20
     private static let tab: unichar = 0x09
+    private static let pipe: unichar = 0x7C
 
     /// Build the document AST; `scopedRanges` parses inlines only for intersecting blocks.
     /// `precomputedBlocks` (the keystroke's own parse state, handed down by the
@@ -157,7 +198,7 @@ enum DocumentAST {
         case .blockLatex:
             return .blockLatex(range: block.range)
         case .table:
-            return .table(range: block.range)
+            return .table(table(in: block.range, text: ns, scoped: scoped, registry: registry))
         case .thematicBreak:
             return .thematicBreak(thematicBreak(in: block.range, text: ns))
         case .blank:
@@ -291,6 +332,124 @@ enum DocumentAST {
             closingLineRange: closingLineRange,
             closingMarkerRange: closingMarkerRange,
             language: infoRange.map { ns.substring(with: $0) }
+        )
+    }
+
+    /// Project a block already classified as a table into precise rows,
+    /// cells, alignments and marker ranges. BlockParser owns recognition; this
+    /// function only records the source semantics once for all consumers.
+    static func table(
+        in range: NSRange,
+        text ns: NSString,
+        scoped: Bool = true,
+        registry: ExtensionRegistry = .empty
+    ) -> TableNode {
+        let end = NSMaxRange(range)
+        var parsedRows: [TableRowNode] = []
+        var cursor = range.location
+        while cursor < end {
+            let rawLine = ns.lineRange(for: NSRange(location: cursor, length: 0))
+            let lineEnd = min(NSMaxRange(rawLine), end)
+            let lineRange = NSRange(location: cursor, length: max(0, lineEnd - cursor))
+            parsedRows.append(tableRow(
+                in: lineRange,
+                text: ns,
+                parseInlines: scoped && parsedRows.count != 1,
+                registry: registry
+            ))
+            guard lineEnd > cursor else { break }
+            cursor = lineEnd
+        }
+
+        // Table blocks always contain a header and separator. The empty-row
+        // fallback keeps this projection total for defensive direct callers.
+        let empty = TableRowNode(
+            range: NSRange(location: range.location, length: 0),
+            contentRange: NSRange(location: range.location, length: 0),
+            cells: [],
+            markerRanges: []
+        )
+        let header = parsedRows.first ?? empty
+        let separator = parsedRows.count > 1 ? parsedRows[1] : empty
+        let alignments = separator.cells.map { cell -> TableColumnAlignment in
+            guard cell.range.length > 0 else { return .left }
+            let first = ns.character(at: cell.range.location)
+            let last = ns.character(at: NSMaxRange(cell.range) - 1)
+            if first == 0x3A, last == 0x3A { return .center }
+            if last == 0x3A { return .right }
+            return .left
+        }
+
+        var presentationEnd = end
+        while presentationEnd > range.location,
+              isLineBreak(ns.character(at: presentationEnd - 1)) {
+            presentationEnd -= 1
+        }
+        return TableNode(
+            range: range,
+            presentationRange: NSRange(
+                location: range.location,
+                length: presentationEnd - range.location
+            ),
+            header: header,
+            separator: separator,
+            alignments: alignments,
+            rows: parsedRows.count > 2 ? Array(parsedRows.dropFirst(2)) : []
+        )
+    }
+
+    private static func tableRow(
+        in lineRange: NSRange,
+        text ns: NSString,
+        parseInlines: Bool,
+        registry: ExtensionRegistry
+    ) -> TableRowNode {
+        let contentEnd = lineContentEnd(lineRange, in: ns)
+        let contentRange = NSRange(
+            location: lineRange.location,
+            length: max(0, contentEnd - lineRange.location)
+        )
+        var markerRanges: [NSRange] = []
+        var cursor = lineRange.location
+        while cursor < contentEnd {
+            if ns.character(at: cursor) == pipe {
+                markerRanges.append(NSRange(location: cursor, length: 1))
+            }
+            cursor += 1
+        }
+
+        var cells: [TableCellNode] = []
+        if markerRanges.count >= 2 {
+            for index in 0..<(markerRanges.count - 1) {
+                var cellStart = NSMaxRange(markerRanges[index])
+                var cellEnd = markerRanges[index + 1].location
+                while cellStart < cellEnd {
+                    let character = ns.character(at: cellStart)
+                    guard character == space || character == tab else { break }
+                    cellStart += 1
+                }
+                while cellEnd > cellStart {
+                    let character = ns.character(at: cellEnd - 1)
+                    guard character == space || character == tab else { break }
+                    cellEnd -= 1
+                }
+                let cellRange = NSRange(
+                    location: cellStart,
+                    length: cellEnd - cellStart
+                )
+                cells.append(TableCellNode(
+                    range: cellRange,
+                    inlines: parseInlines && cellRange.length > 0
+                        ? InlineParser.parse(ns, range: cellRange, registry: registry)
+                        : []
+                ))
+            }
+        }
+        return TableRowNode(
+            range: lineRange,
+            contentRange: contentRange,
+            cells: cells,
+            markerRanges: markerRanges
         )
     }
 
