@@ -293,14 +293,17 @@ public struct InlineCodeStyle: Sendable {
 
 // MARK: - Lists
 
-/// Controls how unordered-list paragraph indents are derived.
-public enum UnorderedListIndentation: Sendable, Equatable {
+/// Controls how list paragraph indents are derived.
+public enum ListParagraphIndentation: Sendable, Equatable {
     /// Use semantic nesting levels and `indentPerLevel` (upstream behavior).
     case nestingLevels
     /// Preserve the source's leading whitespace. An unindented item receives
     /// the specified minimum visual space without changing its Markdown.
     case sourceWhitespace(minimumSpaces: Int)
 }
+
+/// Compatibility name retained for existing unordered-list configuration.
+public typealias UnorderedListIndentation = ListParagraphIndentation
 
 /// Controls which source text Tab writes for one list nesting level.
 public enum ListIndentPolicy: Sendable, Equatable {
@@ -330,7 +333,9 @@ public struct ListStyle: Sendable {
     /// base-font height plus `extraLineHeight` behavior.
     public var lineHeight: CGFloat?
     /// Paragraph geometry used for unordered lists.
-    public var unorderedIndentation: UnorderedListIndentation
+    public var unorderedIndentation: ListParagraphIndentation
+    /// Paragraph geometry used for ordered lists.
+    public var orderedIndentation: ListParagraphIndentation
     /// Optional absolute font size for the drawn unordered-list bullet. nil
     /// keeps the source marker's font size.
     public var bulletFontSize: CGFloat?
@@ -343,7 +348,8 @@ public struct ListStyle: Sendable {
         indentPolicy: ListIndentPolicy = .tab,
         extraLineHeight: CGFloat = 2,
         lineHeight: CGFloat? = nil,
-        unorderedIndentation: UnorderedListIndentation = .nestingLevels,
+        unorderedIndentation: ListParagraphIndentation = .nestingLevels,
+        orderedIndentation: ListParagraphIndentation = .nestingLevels,
         bulletFontSize: CGFloat? = nil
     ) {
         self.helpersEnabled = helpersEnabled
@@ -354,6 +360,7 @@ public struct ListStyle: Sendable {
         self.extraLineHeight = extraLineHeight
         self.lineHeight = lineHeight
         self.unorderedIndentation = unorderedIndentation
+        self.orderedIndentation = orderedIndentation
         self.bulletFontSize = bulletFontSize
     }
 

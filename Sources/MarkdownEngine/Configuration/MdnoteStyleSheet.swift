@@ -85,6 +85,7 @@ public struct MdnoteMetrics: Sendable {
     public var headingTopSpacingEm: [CGFloat]
     public var paragraphSpacingFactor: CGFloat
     public var unorderedListMinimumIndentSpaces: Int
+    public var orderedListMinimumIndentSpaces: Int
     public var unorderedListBulletFontSize: CGFloat
 
     public init(
@@ -96,6 +97,7 @@ public struct MdnoteMetrics: Sendable {
         headingTopSpacingEm: [CGFloat] = [0, 0, 0, 0, 0, 0],
         paragraphSpacingFactor: CGFloat = 0,
         unorderedListMinimumIndentSpaces: Int = 2,
+        orderedListMinimumIndentSpaces: Int = 2,
         unorderedListBulletFontSize: CGFloat = 30
     ) {
         self.bodyFontSize = bodyFontSize
@@ -106,6 +108,7 @@ public struct MdnoteMetrics: Sendable {
         self.headingTopSpacingEm = headingTopSpacingEm
         self.paragraphSpacingFactor = paragraphSpacingFactor
         self.unorderedListMinimumIndentSpaces = unorderedListMinimumIndentSpaces
+        self.orderedListMinimumIndentSpaces = orderedListMinimumIndentSpaces
         self.unorderedListBulletFontSize = unorderedListBulletFontSize
     }
 
@@ -180,6 +183,9 @@ public struct MdnoteStyleSheet: Sendable {
                 lineHeight: metrics.bodyLineHeight,
                 unorderedIndentation: .sourceWhitespace(
                     minimumSpaces: metrics.unorderedListMinimumIndentSpaces
+                ),
+                orderedIndentation: .sourceWhitespace(
+                    minimumSpaces: metrics.orderedListMinimumIndentSpaces
                 ),
                 bulletFontSize: metrics.unorderedListBulletFontSize
             ),

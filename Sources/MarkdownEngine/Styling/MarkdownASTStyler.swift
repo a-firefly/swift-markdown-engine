@@ -233,17 +233,23 @@ enum MarkdownASTStyler {
         ps.paragraphSpacingBefore = 0
         ps.tabStops = []
         ps.defaultTabInterval = ctx.config.lists.indentPerLevel
-        if !item.ordered, item.checkbox == nil,
-           case .sourceWhitespace(let minimumSpaces) = ctx.config.lists.unorderedIndentation {
-            // mdnote compatibility: source-indented items keep their literal
-            // leading whitespace; top-level items receive the old editor's
-            // minimum two-space visual inset without rewriting the source.
+        let paragraphIndentation = item.ordered
+            ? ctx.config.lists.orderedIndentation
+            : ctx.config.lists.unorderedIndentation
+        if item.checkbox == nil,
+           case .sourceWhitespace(let minimumSpaces) = paragraphIndentation {
+            // mdnote compatibility: source-indented list items keep their
+            // literal leading whitespace; top-level items receive a minimum
+            // visual inset without rewriting their Markdown source.
             let visualWhitespace = ws.isEmpty
                 ? String(repeating: " ", count: max(0, minimumSpaces))
                 : ws
+            let visibleMarkerGroup = item.ordered
+                ? ctx.ns.substring(with: markerGroup)
+                : "• "
             let visualIndentWidth = (visualWhitespace as NSString)
                 .size(withAttributes: [.font: ctx.baseFont]).width
-            let visualPrefixWidth = ((visualWhitespace + "• ") as NSString)
+            let visualPrefixWidth = ((visualWhitespace + visibleMarkerGroup) as NSString)
                 .size(withAttributes: [.font: ctx.baseFont]).width
             ps.firstLineHeadIndent = ws.isEmpty ? visualIndentWidth : 0
             ps.headIndent = visualPrefixWidth
