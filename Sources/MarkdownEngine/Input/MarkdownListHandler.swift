@@ -37,12 +37,6 @@ struct MarkdownLists {
         return true
     }
 
-    /// Blockquote line: ≤3 indent + `>` marker run; group 1 = whitespace, group 2 = markers.
-    // Trailing `[ \t]*` makes the prefix cover all source spacing after the
-    // markers; otherwise exiting an empty quote leaves a stray space.
-    static let blockquoteRegex = try! NSRegularExpression(
-        pattern: #"^( {0,3})(>+(?:[ \t]+>+)*)[ \t]*"#
-    )
     private struct SourceListItem {
         let semantic: ListItem
         let prefixRange: NSRange
@@ -190,20 +184,34 @@ struct MarkdownLists {
     /// sits on a blockquote line, prefix every line after the first with that
     /// line's `>` marker run so the whole paste stays inside the quote. Returns
     /// `pasted` unchanged when it has no newline or the caret isn't in a quote.
-    static func blockquoteContinuedPaste(_ pasted: String, at location: Int, in document: String) -> String {
+    static func blockquoteContinuedPaste(
+        _ pasted: String,
+        line: BlockquoteLine?,
+        in document: NSString
+    ) -> String {
+        guard pasted.contains("\n"), let line else { return pasted }
+        let indentation = document.substring(with: line.indentationRange)
+        let markers = document.substring(with: line.markerRange)
+        let prefix = indentation + markers + " "
+        return pasted.replacingOccurrences(of: "\n", with: "\n" + prefix)
+    }
+
+    /// Compatibility entry point for direct callers. Production paste paths
+    /// pass the coordinator's cached semantic line and avoid reparsing.
+    static func blockquoteContinuedPaste(
+        _ pasted: String,
+        at location: Int,
+        in document: String
+    ) -> String {
         guard pasted.contains("\n") else { return pasted }
         let ns = document as NSString
         guard location >= 0, location <= ns.length else { return pasted }
         let lineRange = ns.lineRange(for: NSRange(location: location, length: 0))
-        let nsLine = ns.substring(with: lineRange) as NSString
-        guard let match = blockquoteRegex.firstMatch(
-            in: nsLine as String,
-            range: NSRange(location: 0, length: nsLine.length)
-        ) else { return pasted }
-        let ws = nsLine.substring(with: match.range(at: 1))
-        let markers = nsLine.substring(with: match.range(at: 2))
-        let prefix = ws + markers + " "
-        return pasted.replacingOccurrences(of: "\n", with: "\n" + prefix)
+        let line = DocumentAST.parse(document).compactMap { block -> BlockquoteLine? in
+            guard case .blockquote(_, let lines, _) = block else { return nil }
+            return lines.first { $0.range.location == lineRange.location }
+        }.first
+        return blockquoteContinuedPaste(pasted, line: line, in: ns)
     }
 
     // MARK: - Input Handling
@@ -217,7 +225,8 @@ struct MarkdownLists {
         affectedCharRange: NSRange,
         replacementString: String?,
         isInsideCodeBlock: Bool? = nil,
-        listItem: ListItem? = nil
+        listItem: ListItem? = nil,
+        blockquoteLine: BlockquoteLine? = nil
     ) -> Bool {
         guard let replacementString = replacementString else { return true }
 
@@ -242,7 +251,13 @@ struct MarkdownLists {
 
         let isInCodeBlock = isInsideCodeBlock ?? (
             textView.string.contains("`")
-                ? MarkdownDetection.isInsideCodeBlock(location: affectedCharRange.location, in: textView.string)
+                ? MarkdownDetection.isInsideCodeForStructuralInput(
+                    location: affectedCharRange.location,
+                    codeTokens: MarkdownTokenizer.parseTokensViaAST(
+                        in: textView.string,
+                        registry: activeConfig.extensionRegistry
+                    ).filter { $0.kind == .codeBlock || $0.kind == .inlineCode }
+                )
                 : false
         )
 
@@ -363,35 +378,32 @@ struct MarkdownLists {
                 }
             }
 
-            // Skip list / blockquote continuation in code blocks.
-            guard listsEnabled && !isInCodeBlock else { return true }
+            // Skip structural continuation in code blocks.
+            guard !isInCodeBlock else { return true }
 
-            // Blockquote continuation: `> foo` → `\n> `, `>>>` stays `>>>`, empty marker → exit.
-            let quoteLine = nsText.substring(with: currentLineRange)
-            if let quoteMatch = MarkdownLists.blockquoteRegex.firstMatch(
-                in: quoteLine,
-                range: NSRange(location: 0, length: quoteLine.utf16.count)
-            ) {
-                let ws = (quoteLine as NSString).substring(with: quoteMatch.range(at: 1))
-                let markers = (quoteLine as NSString).substring(with: quoteMatch.range(at: 2))
-                let prefixLength = quoteMatch.range.length
-                let contentStart = quoteMatch.range.location + prefixLength
-                let contentLength = quoteLine.utf16.count - contentStart
-                let contentText = (quoteLine as NSString)
-                    .substring(with: NSRange(location: contentStart, length: contentLength))
+            // Blockquote continuation consumes the current AST line ranges.
+            if activeConfig.blockquote.helpersEnabled,
+               let blockquoteLine {
+                let content = nsText.substring(with: blockquoteLine.contentRange)
                     .trimmingCharacters(in: .whitespacesAndNewlines)
-
-                if contentText.isEmpty {
+                if content.isEmpty {
                     return removeLinePrefixAndExit(
                         textView: textView,
                         currentLineRange: currentLineRange,
-                        prefixLength: prefixLength
+                        prefixLength: blockquoteLine.prefixRange.length
                     )
                 }
-                MarkdownLists.performEdit(textView, replace: affectedCharRange, with: "\n" + ws + markers + " ")
+                let indentation = nsText.substring(with: blockquoteLine.indentationRange)
+                let markers = nsText.substring(with: blockquoteLine.markerRange)
+                MarkdownLists.performEdit(
+                    textView,
+                    replace: affectedCharRange,
+                    with: "\n" + indentation + markers + " "
+                )
                 return false
             }
 
+            guard listsEnabled else { return true }
             if let listItem,
                let source = sourceListItem(
                    listItem,

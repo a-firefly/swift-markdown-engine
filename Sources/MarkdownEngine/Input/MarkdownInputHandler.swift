@@ -19,14 +19,18 @@ enum MarkdownInputHandler {
         affectedCharRange: NSRange,
         replacementString: String?,
         codeTokens: [MarkdownToken]? = nil,
-        listItem: ListItem? = nil
+        listItem: ListItem? = nil,
+        blockquoteLine: BlockquoteLine? = nil
     ) -> Bool {
         let isInsideCodeBlock = codeTokens.map {
-            MarkdownDetection.isInsideCodeBlock(location: affectedCharRange.location, codeTokens: $0)
+            MarkdownDetection.isInsideCodeForStructuralInput(
+                location: affectedCharRange.location,
+                codeTokens: $0
+            )
         }
         return MarkdownLists.handleInsertion(textView: textView, affectedCharRange: affectedCharRange,
                                              replacementString: replacementString, isInsideCodeBlock: isInsideCodeBlock,
-                                             listItem: listItem)
+                                             listItem: listItem, blockquoteLine: blockquoteLine)
     }
 
     // MARK: - Block LaTeX Auto-Wrap

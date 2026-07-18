@@ -31,6 +31,25 @@ extension NativeTextViewCoordinator {
         return DocumentAST.listItem(in: lineRange, text: text)
     }
 
+    func semanticBlockquoteLine(
+        at location: Int,
+        in text: NSString,
+        parsed: ParsedDocument
+    ) -> BlockquoteLine? {
+        guard text.length > 0 else { return nil }
+        let safeLocation = min(max(location, 0), text.length)
+        let lineRange = text.lineRange(for: NSRange(
+            location: safeLocation,
+            length: 0
+        ))
+        guard lineRange.length > 0,
+              parsed.blocks.contains(where: { block in
+                  block.kind == .blockquote
+                      && NSLocationInRange(lineRange.location, block.range)
+              }) else { return nil }
+        return DocumentAST.blockquoteLine(in: lineRange, text: text)
+    }
+
     /// AST-backed task syntax membership used to invalidate Presentation when
     /// the caret enters or leaves a checkbox prefix.
     private func semanticTaskSyntaxRange(
@@ -823,12 +842,20 @@ extension NativeTextViewCoordinator {
             let listItem = (replacementString == "\n" || replacementString == "\t")
                 ? semanticListItem(at: affectedCharRange.location, in: preNS, parsed: parsed)
                 : nil
+            let blockquoteLine = replacementString == "\n"
+                ? semanticBlockquoteLine(
+                    at: affectedCharRange.location,
+                    in: preNS,
+                    parsed: parsed
+                )
+                : nil
             return MarkdownInputHandler.handleListInsertion(
                 textView: textView,
                 affectedCharRange: affectedCharRange,
                 replacementString: replacementString,
                 codeTokens: parsed.codeTokens,
-                listItem: listItem
+                listItem: listItem,
+                blockquoteLine: blockquoteLine
             )
         }
     }

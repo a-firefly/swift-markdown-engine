@@ -17,7 +17,7 @@
 //    • heading        — headingRegex        `^\s*#{1,6} +…`
 //    • thematic break — styler HR pattern   `^\s*(-{3,}|\*{3,}|_{3,})\s*$`
 //    • fenced code    — codeBlockRegex       opening/closing ``` line
-//    • blockquote     — blockquoteRegex     `^[ \t]{0,3}(>…)`
+//    • blockquote     — structural prefix    `^[ \t]{0,3}(>…)`
 //
 
 import Foundation

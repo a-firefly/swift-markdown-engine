@@ -50,8 +50,8 @@ public enum MarkdownHTMLRenderer {
         case .paragraph(_, let inlines):
             return "<p>\(renderInlines(inlines, ns: ns, env: env))</p>"
 
-        case .blockquote(let range, _):
-            return renderBlockquote(range: range, ns: ns, env: env)
+        case .blockquote(_, let lines, _):
+            return renderBlockquote(lines: lines, ns: ns, env: env)
 
         case .list(_, let items):
             return renderList(items: items, ns: ns, env: env)
@@ -84,30 +84,19 @@ public enum MarkdownHTMLRenderer {
         }
     }
 
-    /// Blockquote inlines are parsed over the block range *including* the `> `
-    /// markers, so strip the markers per line and re-parse the content clean.
-    private static func renderBlockquote(range: NSRange, ns: NSString, env: Env) -> String {
-        let raw = ns.substring(with: range)
-        let stripped = raw
-            .components(separatedBy: "\n")
-            .map(stripQuoteMarkers)
+    /// Render only the AST-projected content ranges; source marker parsing is
+    /// owned by DocumentAST and is not repeated in the HTML renderer.
+    private static func renderBlockquote(
+        lines: [BlockquoteLine],
+        ns: NSString,
+        env: Env
+    ) -> String {
+        let stripped = lines
+            .map { ns.substring(with: $0.contentRange) }
             .filter { !$0.isEmpty }
             .joined(separator: "\n")
         let inlines = InlineParser.parse(stripped, registry: env.registry)
         return "<blockquote>\(renderInlines(inlines, ns: stripped as NSString, env: env))</blockquote>"
-    }
-
-    /// Drop leading indent (≤3 spaces/tabs) then one-or-more `>` each with an
-    /// optional trailing space, matching the block styler's marker scan.
-    private static func stripQuoteMarkers(_ line: String) -> String {
-        var s = Substring(line)
-        var indent = 0
-        while let c = s.first, c == " " || c == "\t", indent < 3 { s = s.dropFirst(); indent += 1 }
-        while s.first == ">" {
-            s = s.dropFirst()
-            if s.first == " " || s.first == "\t" { s = s.dropFirst() }
-        }
-        return String(s)
     }
 
     /// Emit `<ul>`/`<ol>` groups, switching container when ordered-ness flips.

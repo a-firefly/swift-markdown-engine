@@ -361,15 +361,20 @@ extension NativeTextViewWrapper.Coordinator {
         let range = tv.selectedRange()
         let lineRange = nsText.lineRange(for: range)
         let originalLine = nsText.substring(with: lineRange)
+        let parsed = parsedDocument(for: tv.string)
 
-        if originalLine.hasPrefix("> ") {
-            let stripped = String(originalLine.dropFirst(2))
-            let needsNewline = originalLine.hasSuffix("\n") && !stripped.hasSuffix("\n")
-            let replacement = stripped + (needsNewline ? "\n" : "")
-            if tv.shouldChangeText(in: lineRange, replacementString: replacement) {
-                tv.replaceCharacters(in: lineRange, with: replacement)
+        if let quoteLine = semanticBlockquoteLine(
+            at: range.location,
+            in: nsText,
+            parsed: parsed
+        ) {
+            if tv.shouldChangeText(in: quoteLine.prefixRange, replacementString: "") {
+                tv.replaceCharacters(in: quoteLine.prefixRange, with: "")
                 tv.didChangeText()
-                let newLoc = max(lineRange.location, range.location - 2)
+                let newLoc = max(
+                    lineRange.location,
+                    range.location - quoteLine.prefixRange.length
+                )
                 tv.setSelectedRange(NSRange(location: newLoc, length: 0))
                 DispatchQueue.main.async { self.text = tv.string }
             }

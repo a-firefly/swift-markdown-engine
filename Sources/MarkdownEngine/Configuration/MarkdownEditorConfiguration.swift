@@ -565,11 +565,41 @@ public struct InlineLatexStyle: Sendable {
 /// the pattern used by `ListStyle.extraLineHeight` and
 /// `ParagraphStyle.lineHeightExtraSpacing`.
 public struct BlockquoteStyle: Sendable {
+    /// Enables Enter/paste continuation and empty-quote exit helpers.
+    public var helpersEnabled: Bool
     /// Extra height (points) added to the default line height for blockquote lines.
     public var extraLineHeight: CGFloat
+    /// Optional fixed line height. nil preserves the natural upstream metric.
+    public var lineHeight: CGFloat?
+    /// Optional quote-content color. nil falls back to theme.mutedText.
+    public var textColor: NSColor?
+    /// Optional bar color. nil preserves the historical muted 50% color.
+    public var barColor: NSColor?
+    /// Whether quoted prose inherits an italic base font.
+    public var italicizesText: Bool
+    /// Horizontal space reserved by each nesting level.
+    public var indentPerLevel: CGFloat
+    /// Width of each rendered quote bar.
+    public var barWidth: CGFloat
 
-    public init(extraLineHeight: CGFloat = 0) {
+    public init(
+        helpersEnabled: Bool = true,
+        extraLineHeight: CGFloat = 0,
+        lineHeight: CGFloat? = nil,
+        textColor: NSColor? = nil,
+        barColor: NSColor? = nil,
+        italicizesText: Bool = false,
+        indentPerLevel: CGFloat = 18,
+        barWidth: CGFloat = 3
+    ) {
+        self.helpersEnabled = helpersEnabled
         self.extraLineHeight = extraLineHeight
+        self.lineHeight = lineHeight
+        self.textColor = textColor
+        self.barColor = barColor
+        self.italicizesText = italicizesText
+        self.indentPerLevel = indentPerLevel
+        self.barWidth = barWidth
     }
 
     public static let `default` = BlockquoteStyle()

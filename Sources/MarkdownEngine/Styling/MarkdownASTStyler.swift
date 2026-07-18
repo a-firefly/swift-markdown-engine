@@ -108,7 +108,7 @@ enum MarkdownASTStyler {
         for block in blocks {
             switch block {
             case .codeBlock(let range): ranges.append(range)
-            case .paragraph(_, let inlines), .heading(_, _, _, let inlines), .blockquote(_, let inlines):
+            case .paragraph(_, let inlines), .heading(_, _, _, let inlines), .blockquote(_, _, let inlines):
                 walk(inlines)
             case .list(_, let items):
                 for item in items { walk(item.inlines) }
@@ -148,7 +148,7 @@ enum MarkdownASTStyler {
         }
         for block in blocks {
             switch block {
-            case .paragraph(_, let inlines), .heading(_, _, _, let inlines), .blockquote(_, let inlines):
+            case .paragraph(_, let inlines), .heading(_, _, _, let inlines), .blockquote(_, _, let inlines):
                 walk(inlines)
             case .list(_, let items):
                 for item in items { walk(item.inlines) }
@@ -490,9 +490,12 @@ enum MarkdownASTStyler {
             }
             styleInlines(inlines, font: headingFont, ctx: ctx, into: &attrs)
 
-        case .blockquote(let range, let inlines):
-            styleBlockquote(range: range, ctx: ctx, into: &attrs)
-            styleInlines(inlines, font: font, ctx: ctx, into: &attrs)
+        case .blockquote(_, let lines, let inlines):
+            let quoteFont = ctx.config.blockquote.italicizesText
+                ? adding(.italic, to: font)
+                : font
+            styleBlockquote(lines: lines, font: quoteFont, ctx: ctx, into: &attrs)
+            styleInlines(inlines, font: quoteFont, ctx: ctx, into: &attrs)
 
         case .list(_, let items):
             for item in items {
@@ -540,60 +543,59 @@ enum MarkdownASTStyler {
         styleInlines(node.inlines, font: font, ctx: ctx, into: &attrs)
     }
 
-    /// Per-line blockquote: indent, mute content, hide/show `>` markers, tag first char with bar level.
-    private static func styleBlockquote(range: NSRange, ctx: Ctx, into attrs: inout [StyledRange]) {
-        let indentPerLevel = MarkdownTextLayoutFragment.blockquoteIndentPerLevel
-        var lineStart = range.location
-        let end = NSMaxRange(range)
-        while lineStart < end {
-            let line = ctx.ns.lineRange(for: NSRange(location: lineStart, length: 0))
-            let lineEnd = NSMaxRange(line)
-            var i = line.location
-            var indent = 0
-            while i < lineEnd, indent < 3, ctx.ns.character(at: i) == 0x20 || ctx.ns.character(at: i) == 0x09 {
-                i += 1; indent += 1
-            }
-            let markerStart = i
-            var level = 0
-            var j = i
-            while j < lineEnd, ctx.ns.character(at: j) == 0x3E /* > */ {
-                level += 1; j += 1
-                if j < lineEnd, ctx.ns.character(at: j) == 0x20 || ctx.ns.character(at: j) == 0x09 { j += 1 }
-            }
-            defer { lineStart = lineEnd }
-            guard level > 0 else { continue }
-
-            var contentEnd = lineEnd
-            if contentEnd > j {
-                let last = ctx.ns.character(at: contentEnd - 1)
-                if last == 0x0A || last == 0x0D { contentEnd -= 1 }
-            }
-            let markerRange = NSRange(location: markerStart, length: j - markerStart)
-            let contentRange = NSRange(location: j, length: max(0, contentEnd - j))
-            let tokenRange = NSRange(location: line.location, length: contentEnd - line.location)
-
-            let textIndent = CGFloat(level) * indentPerLevel + indentPerLevel * 0.5
+    /// Per-line blockquote styling consumes exact AST ranges; no syntax scan
+    /// occurs in Presentation or Renderer.
+    private static func styleBlockquote(
+        lines: [BlockquoteLine],
+        font: NSFont,
+        ctx: Ctx,
+        into attrs: inout [StyledRange]
+    ) {
+        let style = ctx.config.blockquote
+        let blockEnd = lines.last.map { NSMaxRange($0.range) } ?? 0
+        for line in lines {
+            let textIndent = CGFloat(line.level) * style.indentPerLevel
+                + style.indentPerLevel * 0.5
             let para = NSMutableParagraphStyle()
             para.firstLineHeadIndent = textIndent
             para.headIndent = textIndent
-            let lineHeight = ctx.baseLineHeight + ctx.config.blockquote.extraLineHeight
+            let lineHeight = style.lineHeight
+                ?? (ctx.baseLineHeight + style.extraLineHeight)
             para.minimumLineHeight = lineHeight
             para.maximumLineHeight = lineHeight
             // Inner quote lines stay tight (0); the LAST line gets the normal
-            para.paragraphSpacing = (lineEnd >= end) ? ctx.baseParagraphSpacing : 0
+            para.paragraphSpacing = NSMaxRange(line.range) >= blockEnd
+                ? ctx.baseParagraphSpacing
+                : 0
             para.paragraphSpacingBefore = 0
-            attrs.append((ctx.ns.paragraphRange(for: tokenRange), [.paragraphStyle: para]))
+            attrs.append((line.range, [.paragraphStyle: para]))
 
-            if contentRange.length > 0 {
-                attrs.append((contentRange, [.foregroundColor: ctx.theme.mutedText]))
+            if line.contentRange.length > 0 {
+                attrs.append((line.contentRange, [
+                    .foregroundColor: style.textColor ?? ctx.theme.mutedText,
+                    .font: font,
+                ]))
             }
+            let syntaxRange = NSRange(
+                location: line.markerRange.location,
+                length: line.contentRange.location - line.markerRange.location
+            )
+            let tokenRange = NSRange(
+                location: line.range.location,
+                length: NSMaxRange(line.contentRange) - line.range.location
+            )
             if ctx.isActive(tokenRange) {
-                attrs.append((markerRange, [.foregroundColor: ctx.theme.mutedText]))
+                attrs.append((syntaxRange, [
+                    .foregroundColor: ctx.theme.mutedText,
+                ]))
             } else {
-                attrs.append((markerRange, [.foregroundColor: NSColor.clear, .font: ctx.inlineMarkerFont]))
+                attrs.append((syntaxRange, [
+                    .foregroundColor: NSColor.clear,
+                    .font: ctx.inlineMarkerFont,
+                ]))
             }
             // Whole line, not just the first char, so each soft-wrapped visual line
-            attrs.append((tokenRange, [.blockquoteLevel: level]))
+            attrs.append((tokenRange, [.blockquoteLevel: line.level]))
         }
     }
 
@@ -792,7 +794,7 @@ enum MarkdownASTStyler {
             case .heading(_, let range, let markers, let inlines):
                 if !ctx.isActive(range) { shrink(markers, ctx: ctx, into: &attrs) }
                 shrinkInlineMarkers(inlines, ctx: ctx, into: &attrs)
-            case .paragraph(_, let inlines), .blockquote(_, let inlines):
+            case .paragraph(_, let inlines), .blockquote(_, _, let inlines):
                 shrinkInlineMarkers(inlines, ctx: ctx, into: &attrs)
             case .list(_, let items):
                 // Phase A: shrink only inline markers; the list marker is hidden by the bullet/task pass.

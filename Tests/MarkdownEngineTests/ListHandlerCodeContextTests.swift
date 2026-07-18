@@ -59,4 +59,18 @@ struct ListHandlerCodeContextTests {
 
         #expect(tv.string == "```\n- hello\n\n```")
     }
+
+    @Test func enterBeforeInlineCodeCloserStaysInCodeContext() {
+        let text = "> hello `s`"
+        let tv = makeEditor(text: text)
+        let beforeClosingBacktick = (text as NSString).length - 1
+        tv.setSelectedRange(NSRange(location: beforeClosingBacktick, length: 0))
+
+        tv.insertText(
+            "\n",
+            replacementRange: NSRange(location: beforeClosingBacktick, length: 0)
+        )
+
+        #expect(tv.string == "> hello `s\n`")
+    }
 }

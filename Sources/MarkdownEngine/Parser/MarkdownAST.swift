@@ -24,6 +24,18 @@ struct ListItem: Equatable {
     let inlines: [InlineNode]
 }
 
+/// One physical blockquote line with exact source ranges. The block parser
+/// classifies the line; this value preserves its indentation, marker run,
+/// complete prefix, content, and nesting level for Presentation and Input.
+struct BlockquoteLine: Equatable {
+    let range: NSRange
+    let indentationRange: NSRange
+    let markerRange: NSRange
+    let prefixRange: NSRange
+    let contentRange: NSRange
+    let level: Int
+}
+
 /// An extension-supplied fenced block. `closeFence` is nil when the block is
 /// unclosed (it then runs to the end of the document, like an open ``` fence).
 struct ExtensionBlockNode: Equatable {
@@ -39,7 +51,7 @@ struct ExtensionBlockNode: Equatable {
 indirect enum BlockNode: Equatable {
     case paragraph(range: NSRange, inlines: [InlineNode])
     case heading(level: Int, range: NSRange, markers: [NSRange], inlines: [InlineNode])
-    case blockquote(range: NSRange, inlines: [InlineNode])
+    case blockquote(range: NSRange, lines: [BlockquoteLine], inlines: [InlineNode])
     case list(range: NSRange, items: [ListItem])
     case codeBlock(range: NSRange)
     case blockLatex(range: NSRange)
@@ -50,7 +62,7 @@ indirect enum BlockNode: Equatable {
 
     var range: NSRange {
         switch self {
-        case .paragraph(let r, _), .heading(_, let r, _, _), .blockquote(let r, _),
+        case .paragraph(let r, _), .heading(_, let r, _, _), .blockquote(let r, _, _),
              .list(let r, _), .codeBlock(let r), .blockLatex(let r), .table(let r),
              .thematicBreak(let r), .blank(let r):
             return r
@@ -110,7 +122,7 @@ enum DocumentAST {
         case .heading:
             return heading(block.range, ns, scoped: scoped, registry: registry)
         case .blockquote:
-            return .blockquote(range: block.range, inlines: scoped ? InlineParser.parse(ns, range: block.range, registry: registry) : [])
+            return blockquote(block.range, ns, scoped: scoped, registry: registry)
         case .list:
             return list(block.range, ns, scoped: scoped, registry: registry)
         case .fencedCode:
@@ -198,6 +210,96 @@ enum DocumentAST {
             cursor = NSMaxRange(line)
         }
         return .list(range: range, items: items)
+    }
+
+    private static func blockquote(
+        _ range: NSRange,
+        _ ns: NSString,
+        scoped: Bool = true,
+        registry: ExtensionRegistry = .empty
+    ) -> BlockNode {
+        var lines: [BlockquoteLine] = []
+        var cursor = range.location
+        let end = NSMaxRange(range)
+        while cursor < end {
+            let lineRange = ns.lineRange(for: NSRange(location: cursor, length: 0))
+            if let line = blockquoteLine(in: lineRange, text: ns) {
+                lines.append(line)
+            }
+            cursor = NSMaxRange(lineRange)
+        }
+        return .blockquote(
+            range: range,
+            lines: lines,
+            inlines: scoped
+                ? InlineParser.parse(ns, range: range, registry: registry)
+                : []
+        )
+    }
+
+    /// Derives source details only for a line already classified as a
+    /// blockquote by ParsedDocument/BlockParser.
+    static func blockquoteLine(
+        in lineRange: NSRange,
+        text ns: NSString
+    ) -> BlockquoteLine? {
+        guard lineRange.location >= 0,
+              NSMaxRange(lineRange) <= ns.length else { return nil }
+        var contentEnd = NSMaxRange(lineRange)
+        while contentEnd > lineRange.location,
+              isLineBreak(ns.character(at: contentEnd - 1)) {
+            contentEnd -= 1
+        }
+
+        var cursor = lineRange.location
+        var indentationLength = 0
+        while cursor < contentEnd,
+              indentationLength < 3,
+              ns.character(at: cursor) == space || ns.character(at: cursor) == tab {
+            cursor += 1
+            indentationLength += 1
+        }
+        let markerStart = cursor
+        var level = 0
+        var markerEnd = cursor
+        var prefixEnd = cursor
+
+        while cursor < contentEnd, ns.character(at: cursor) == 0x3E {
+            while cursor < contentEnd, ns.character(at: cursor) == 0x3E {
+                cursor += 1
+                level += 1
+            }
+            markerEnd = cursor
+            while cursor < contentEnd,
+                  ns.character(at: cursor) == space || ns.character(at: cursor) == tab {
+                cursor += 1
+            }
+            prefixEnd = cursor
+            guard cursor < contentEnd,
+                  ns.character(at: cursor) == 0x3E else { break }
+        }
+        guard level > 0 else { return nil }
+
+        return BlockquoteLine(
+            range: lineRange,
+            indentationRange: NSRange(
+                location: lineRange.location,
+                length: indentationLength
+            ),
+            markerRange: NSRange(
+                location: markerStart,
+                length: markerEnd - markerStart
+            ),
+            prefixRange: NSRange(
+                location: lineRange.location,
+                length: prefixEnd - lineRange.location
+            ),
+            contentRange: NSRange(
+                location: prefixEnd,
+                length: max(0, contentEnd - prefixEnd)
+            ),
+            level: level
+        )
     }
 
     /// Builds the semantic item for a line already classified as part of a

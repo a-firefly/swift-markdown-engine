@@ -97,6 +97,25 @@ enum MarkdownDetection {
         isInsideCodeBlock(range: NSRange(location: location, length: 0), codeTokens: codeTokens)
     }
 
+    /// Structural input (Enter/Tab/list continuation) treats the caret after a
+    /// closed inline-code span as ordinary prose. The general caret detector is
+    /// deliberately end-inclusive so styling remains active at token edges;
+    /// reusing it here made `> quote `code`` skip blockquote continuation when
+    /// Enter was pressed immediately after the closing backtick.
+    static func isInsideCodeForStructuralInput(
+        location: Int,
+        codeTokens: [MarkdownToken]
+    ) -> Bool {
+        codeTokens.contains { token in
+            let start = token.range.location
+            let end = NSMaxRange(token.range)
+            if token.kind == .inlineCode {
+                return location >= start && location < end
+            }
+            return location >= start && location <= end
+        }
+    }
+
     /// Count of non-overlapping ``` occurrences, scanning left to right —
     /// exactly `components(separatedBy: "```").count - 1`, but as one UTF-16
     /// pass with no substring-array allocation.

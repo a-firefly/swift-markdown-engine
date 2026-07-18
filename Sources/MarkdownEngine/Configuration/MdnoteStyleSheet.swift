@@ -126,6 +126,7 @@ public struct MdnoteBehavior: Sendable {
     public var hiddenMarkerFontSize: CGFloat
     public var inlineCodeMarkerAlpha: CGFloat
     public var autoClosePairsEnabled: Bool
+    public var spellChecking: SpellCheckingPolicy
     public var rawSourceMode: Bool
     public var caretHeightPolicy: CaretHeightPolicy
     public var textVerticalAlignment: TextVerticalAlignment
@@ -134,6 +135,11 @@ public struct MdnoteBehavior: Sendable {
         hiddenMarkerFontSize: CGFloat = 0.1,
         inlineCodeMarkerAlpha: CGFloat = 0,
         autoClosePairsEnabled: Bool = false,
+        spellChecking: SpellCheckingPolicy = SpellCheckingPolicy(
+            continuousSpellChecking: false,
+            grammarChecking: false,
+            automaticSpellingCorrection: false
+        ),
         rawSourceMode: Bool = false,
         caretHeightPolicy: CaretHeightPolicy = .fontSize,
         textVerticalAlignment: TextVerticalAlignment = .centered
@@ -141,6 +147,7 @@ public struct MdnoteBehavior: Sendable {
         self.hiddenMarkerFontSize = hiddenMarkerFontSize
         self.inlineCodeMarkerAlpha = inlineCodeMarkerAlpha
         self.autoClosePairsEnabled = autoClosePairsEnabled
+        self.spellChecking = spellChecking
         self.rawSourceMode = rawSourceMode
         self.caretHeightPolicy = caretHeightPolicy
         self.textVerticalAlignment = textVerticalAlignment
@@ -213,6 +220,12 @@ public struct MdnoteStyleSheet: Sendable {
                 lineHeights: metrics.headingLineHeights,
                 topSpacingEm: metrics.headingTopSpacingEm
             ),
+            blockquote: BlockquoteStyle(
+                lineHeight: metrics.bodyLineHeight,
+                textColor: theme.blockquoteText,
+                barColor: theme.blockquoteBar,
+                italicizesText: true
+            ),
             link: LinkStyle(
                 activeLinkAlpha: 1,
                 activeDestinationFontSize: 12,
@@ -225,6 +238,7 @@ public struct MdnoteStyleSheet: Sendable {
             ),
             caret: CaretStyle(heightPolicy: behavior.caretHeightPolicy),
             textVerticalAlignment: behavior.textVerticalAlignment,
+            spellChecking: behavior.spellChecking,
             rawSourceMode: behavior.rawSourceMode,
             extensions: extensions
         )

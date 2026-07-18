@@ -89,7 +89,25 @@ extension NativeTextView {
     /// instead of only its first line landing after the existing marker.
     private func insertPreservingBlockquote(_ text: String) {
         let sel = selectedRange()
-        var prepared = MarkdownLists.blockquoteContinuedPaste(text, at: sel.location, in: string)
+        let document = string
+        let nsDocument = document as NSString
+        let quoteLine: BlockquoteLine? = {
+            guard configuration.blockquote.helpersEnabled,
+                  let coordinator = delegate as? NativeTextViewCoordinator else {
+                return nil
+            }
+            let parsed = coordinator.parsedDocument(for: document)
+            return coordinator.semanticBlockquoteLine(
+                at: sel.location,
+                in: nsDocument,
+                parsed: parsed
+            )
+        }()
+        var prepared = MarkdownLists.blockquoteContinuedPaste(
+            text,
+            line: quoteLine,
+            in: nsDocument
+        )
         // A paste ENDING in a table row would park the caret inside the table,
         // keeping its raw pipe source on screen. Add a line break so the caret
         // lands on a fresh line below and the table renders immediately.
