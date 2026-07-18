@@ -208,6 +208,16 @@ extension NativeTextViewCoordinator {
 #endif
         let lengthDelta = previousDisplayLength >= 0 ? fullLength - previousDisplayLength : Int.min
         previousDisplayLength = fullLength
+        if let nativeTextView = tv as? NativeTextView {
+            if lengthDelta == Int.min {
+                nativeTextView.presentationInteractionRegions = []
+            } else {
+                nativeTextView.rebaseInteractionRegions(
+                    editedRange: editedRange,
+                    changeInLength: lengthDelta
+                )
+            }
+        }
 
         // Parse-cache generation. shouldChangeTextIn already bumped for this
         // mutation and the selection-change re-parsed the post-edit text at

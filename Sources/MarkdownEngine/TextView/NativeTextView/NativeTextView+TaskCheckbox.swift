@@ -4,9 +4,8 @@
 //
 //  Created by Luca Chen on 16.03.26.
 //
-//  Hit-test for `[ ]` / `[x]` checkbox glyphs and toggle the underlying text
-//  + `.taskCheckbox` attribute, then nudge the coordinator to restyle the
-//  enclosing paragraph.
+//  Hit-test AST-projected task-checkbox interaction regions and toggle only
+//  their underlying `[ ]` / `[x]` source range.
 //
 
 import AppKit
@@ -22,18 +21,19 @@ extension NativeTextView {
     /// the hovered line for cursor checks, nil (whole doc) for clicks.
     func taskCheckboxHit(at containerPoint: CGPoint, in searchRange: NSRange? = nil) -> (range: NSRange, isChecked: Bool)? {
         guard let textContainer = textContainer,
-              let bridge = layoutBridge,
-              let storage = textStorage, storage.length > 0 else { return nil }
+              let bridge = layoutBridge else { return nil }
         let boxSize = TaskCheckboxGeometry.size(
             for: baseFont,
             preferredSize: configuration.lists.taskList.checkboxSize
         )
         let contentGap = configuration.lists.taskList.checkboxContentGap
-        let scan = searchRange ?? NSRange(location: 0, length: storage.length)
-        var hit: (range: NSRange, isChecked: Bool)?
-        storage.enumerateAttribute(.taskCheckbox, in: scan, options: []) { value, attrRange, stop in
-            guard let isChecked = value as? Bool else { return }
-            let anchor = bridge.boundingRect(forCharacterRange: attrRange, in: textContainer)
+        for region in presentationInteractionRegions {
+            guard case .taskCheckbox(let isChecked) = region.kind else { continue }
+            if let searchRange,
+               NSIntersectionRange(searchRange, region.range).length == 0 {
+                continue
+            }
+            let anchor = bridge.boundingRect(forCharacterRange: region.range, in: textContainer)
             let rect = CGRect(
                 x: TaskCheckboxGeometry.boxX(
                     contentX: anchor.minX,
@@ -45,16 +45,13 @@ extension NativeTextView {
                 height: max(anchor.height, boxSize)
             )
             if rect.contains(containerPoint) {
-                hit = (attrRange, isChecked)
-                stop.pointee = true
+                return (region.range, isChecked)
             }
         }
-        return hit
+        return nil
     }
 
     func toggleTaskCheckboxIfHit(event: NSEvent) -> Bool? {
-        guard let bridge = layoutBridge,
-              let storage = textStorage else { return nil }
         let localPoint = convert(event.locationInWindow, from: nil)
         let containerPoint = CGPoint(
             x: localPoint.x - textContainerOrigin.x,
@@ -63,23 +60,38 @@ extension NativeTextView {
 
         guard let (effectiveRange, hitIsChecked) = taskCheckboxHit(at: containerPoint) else { return nil }
 
-        let nsText = storage.string as NSString
-        let checkboxText = nsText.substring(with: effectiveRange)
-        guard checkboxText.range(of: #"\[[ xX]\]"#, options: .regularExpression) != nil else { return nil }
+        return toggleTaskCheckbox(
+            in: effectiveRange,
+            isChecked: hitIsChecked
+        )
+    }
 
-        let replacement = hitIsChecked ? "[ ]" : "[x]"
-        if shouldChangeText(in: effectiveRange, replacementString: replacement) {
-            // Keep the character replacement and its hidden presentation in
-            // one TextStorage transaction. Otherwise TextKit can briefly lay
-            // out `[x]` with the previous task state between edit callbacks.
-            storage.beginEditing()
-            storage.replaceCharacters(in: effectiveRange, with: replacement)
-            storage.addAttribute(.taskCheckbox, value: !hitIsChecked, range: effectiveRange)
-            storage.addAttribute(.foregroundColor, value: NSColor.clear, range: effectiveRange)
-            storage.endEditing()
-            didChangeText()
-            bridge.invalidateDisplay(forCharacterRange: effectiveRange)
+    @discardableResult
+    func toggleTaskCheckbox(in sourceRange: NSRange, isChecked: Bool) -> Bool {
+        guard let storage = textStorage,
+              sourceRange.location != NSNotFound,
+              NSMaxRange(sourceRange) <= storage.length else { return false }
+        let currentSource = (storage.string as NSString).substring(with: sourceRange)
+        let validSource = isChecked
+            ? currentSource == "[x]"
+                || (configuration.lists.taskList.acceptsUppercaseX && currentSource == "[X]")
+            : currentSource == "[ ]"
+        guard validSource else { return false }
+
+        let replacement = isChecked ? "[ ]" : "[x]"
+        guard shouldChangeText(in: sourceRange, replacementString: replacement) else {
+            return false
         }
+        // Keep the character replacement and its hidden presentation in
+        // one TextStorage transaction. Otherwise TextKit can briefly lay
+        // out `[x]` with the previous task state between edit callbacks.
+        storage.beginEditing()
+        storage.replaceCharacters(in: sourceRange, with: replacement)
+        storage.addAttribute(.taskCheckbox, value: !isChecked, range: sourceRange)
+        storage.addAttribute(.foregroundColor, value: NSColor.clear, range: sourceRange)
+        storage.endEditing()
+        didChangeText()
+        layoutBridge?.invalidateDisplay(forCharacterRange: sourceRange)
         return true
     }
 }

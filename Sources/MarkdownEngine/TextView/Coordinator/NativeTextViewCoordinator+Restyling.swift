@@ -76,6 +76,7 @@ extension NativeTextViewCoordinator {
         if rawMode {
             // Base attributes only — the source stays verbatim and unstyled.
             activeTokenIndices = []
+            (textView as? NativeTextView)?.presentationInteractionRegions = []
         } else {
             let parsed = parsedDocument(for: displayText)
             let tokens = parsed.tokens
@@ -88,6 +89,7 @@ extension NativeTextViewCoordinator {
                 suppressed: !textView.isEditable
             )
 
+            var resolvedPresentation: MarkdownPresentation?
             let ranges = MarkdownStyler.styleAttributes(
                 text: displayText,
                 fontName: fontName,
@@ -102,12 +104,20 @@ extension NativeTextViewCoordinator {
                 wikiLinkIDProvider: { [weak self] range in self?.wikiLinkID(for: range) },
                 precomputedTokens: tokens,
                 classified: parsed.classified,
-                configuration: configuration
+                configuration: configuration,
+                presentationHandler: { resolvedPresentation = $0 }
             )
             for (range, attrs) in ranges {
                 for (key, value) in attrs {
                     textView.textStorage?.addAttribute(key, value: value, range: range)
                 }
+            }
+            if let nativeTextView = textView as? NativeTextView,
+               let resolvedPresentation {
+                nativeTextView.applyInteractionPresentation(
+                    resolvedPresentation,
+                    documentLength: nsDisplay.length
+                )
             }
         }
         textView.textStorage?.endEditing()

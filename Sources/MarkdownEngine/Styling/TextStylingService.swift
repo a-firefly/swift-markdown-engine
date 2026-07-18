@@ -101,6 +101,7 @@ struct TextStylingService {
         }
 
         let styleT0 = DispatchTime.now().uptimeNanoseconds
+        var resolvedPresentation: MarkdownPresentation?
         let styledRanges = MarkdownStyler.styleAttributes(
             text: textView.string,
             fontName: baseFont.fontName,
@@ -113,7 +114,8 @@ struct TextStylingService {
             classified: classified,
             precomputedBlocks: precomputedBlocks,
             scopedRanges: paragraphs,
-            configuration: configuration
+            configuration: configuration,
+            presentationHandler: { resolvedPresentation = $0 }
         )
         let styleMs = Double(DispatchTime.now().uptimeNanoseconds - styleT0) / 1_000_000
 
@@ -152,6 +154,13 @@ struct TextStylingService {
             }
         }
         textView.textStorage?.endEditing()
+        if let nativeTextView = textView as? NativeTextView,
+           let resolvedPresentation {
+            nativeTextView.applyInteractionPresentation(
+                resolvedPresentation,
+                documentLength: (textView.string as NSString).length
+            )
+        }
         let attrMs = Double(DispatchTime.now().uptimeNanoseconds - attrT0) / 1_000_000
         // No ensureLayout here:
         let evlT0 = DispatchTime.now().uptimeNanoseconds

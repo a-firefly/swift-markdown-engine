@@ -129,7 +129,8 @@ enum MarkdownStyler {
         classified: ClassifiedStyleTokens? = nil,
         precomputedBlocks: [Block]? = nil,
         scopedRanges: [NSRange]? = nil,
-        configuration: MarkdownEditorConfiguration = .default
+        configuration: MarkdownEditorConfiguration = .default,
+        presentationHandler: ((MarkdownPresentation) -> Void)? = nil
     ) -> [StyledRange] {
         let tokens = precomputedTokens ?? MarkdownTokenizer.parseTokensViaAST(in: text, registry: configuration.extensionRegistry)
         let nsText = text as NSString
@@ -177,6 +178,7 @@ enum MarkdownStyler {
             precomputedBlocks: precomputedBlocks,
             configuration: configuration
         )
+        presentationHandler?(presentation)
         result += presentation.styledRanges
         let astMs = Double(DispatchTime.now().uptimeNanoseconds - astT0) / 1_000_000
         // NSImage rendering reuses the existing, proven machinery.

@@ -21,7 +21,7 @@ struct Decoration {
     let range: NSRange
 }
 
-struct InteractionRegion {
+struct InteractionRegion: Equatable {
     enum Kind: Equatable {
         case taskCheckbox(isChecked: Bool)
         case listPrefix

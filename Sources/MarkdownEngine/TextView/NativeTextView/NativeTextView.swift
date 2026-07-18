@@ -48,6 +48,8 @@ final class NativeTextView: NSTextView {
     var onPasteImage: ((NSPasteboard) -> String?)?
     weak var layoutBridge: LayoutBridge?
     var baseFont: NSFont = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+    /// Latest AST-projected interaction map, maintained alongside scoped restyles.
+    var presentationInteractionRegions: [InteractionRegion] = []
 
     // MARK: Caret-workaround state
     var caretIndicatorObservation: NSKeyValueObservation?
