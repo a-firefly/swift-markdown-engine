@@ -84,6 +84,8 @@ public struct MdnoteMetrics: Sendable {
     public var headingLineHeights: [CGFloat]
     public var headingTopSpacingEm: [CGFloat]
     public var paragraphSpacingFactor: CGFloat
+    public var unorderedListMinimumIndentSpaces: Int
+    public var unorderedListBulletFontSize: CGFloat
 
     public init(
         bodyFontSize: CGFloat = 15,
@@ -92,7 +94,9 @@ public struct MdnoteMetrics: Sendable {
         headingFontSizes: [CGFloat] = [34, 28, 24, 20, 18, 16],
         headingLineHeights: [CGFloat] = [68, 56, 48, 40, 36, 32],
         headingTopSpacingEm: [CGFloat] = [0, 0, 0, 0, 0, 0],
-        paragraphSpacingFactor: CGFloat = 0
+        paragraphSpacingFactor: CGFloat = 0,
+        unorderedListMinimumIndentSpaces: Int = 2,
+        unorderedListBulletFontSize: CGFloat = 30
     ) {
         self.bodyFontSize = bodyFontSize
         self.bodyLineHeight = bodyLineHeight
@@ -101,6 +105,8 @@ public struct MdnoteMetrics: Sendable {
         self.headingLineHeights = headingLineHeights
         self.headingTopSpacingEm = headingTopSpacingEm
         self.paragraphSpacingFactor = paragraphSpacingFactor
+        self.unorderedListMinimumIndentSpaces = unorderedListMinimumIndentSpaces
+        self.unorderedListBulletFontSize = unorderedListBulletFontSize
     }
 
     public static let `default` = MdnoteMetrics()
@@ -168,7 +174,14 @@ public struct MdnoteStyleSheet: Sendable {
                 foregroundColor: theme.inlineCodeText,
                 backgroundColor: theme.inlineCodeBackground
             ),
-            lists: ListStyle(autoClosePairsEnabled: behavior.autoClosePairsEnabled),
+            lists: ListStyle(
+                autoClosePairsEnabled: behavior.autoClosePairsEnabled,
+                lineHeight: metrics.bodyLineHeight,
+                unorderedIndentation: .sourceWhitespace(
+                    minimumSpaces: metrics.unorderedListMinimumIndentSpaces
+                ),
+                bulletFontSize: metrics.unorderedListBulletFontSize
+            ),
             headings: HeadingStyle(
                 fontSizes: metrics.headingFontSizes,
                 lineHeights: metrics.headingLineHeights,

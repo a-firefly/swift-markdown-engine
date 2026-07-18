@@ -293,6 +293,15 @@ public struct InlineCodeStyle: Sendable {
 
 // MARK: - Lists
 
+/// Controls how unordered-list paragraph indents are derived.
+public enum UnorderedListIndentation: Sendable, Equatable {
+    /// Use semantic nesting levels and `indentPerLevel` (upstream behavior).
+    case nestingLevels
+    /// Preserve the source's leading whitespace. An unindented item receives
+    /// the specified minimum visual space without changing its Markdown.
+    case sourceWhitespace(minimumSpaces: Int)
+}
+
 /// Behavior toggles and metrics for ordered / unordered list editing.
 public struct ListStyle: Sendable {
     /// Master switch for list-related editing helpers (auto-continue,
@@ -307,19 +316,33 @@ public struct ListStyle: Sendable {
     public var maximumNestingLevel: Int
     /// Extra line height added on top of the default to give list items room.
     public var extraLineHeight: CGFloat
+    /// Optional absolute list line height. nil preserves the upstream
+    /// base-font height plus `extraLineHeight` behavior.
+    public var lineHeight: CGFloat?
+    /// Paragraph geometry used for unordered lists.
+    public var unorderedIndentation: UnorderedListIndentation
+    /// Optional absolute font size for the drawn unordered-list bullet. nil
+    /// keeps the source marker's font size.
+    public var bulletFontSize: CGFloat?
 
     public init(
         helpersEnabled: Bool = true,
         autoClosePairsEnabled: Bool = true,
         indentPerLevel: CGFloat = 27.5,
         maximumNestingLevel: Int = 3,
-        extraLineHeight: CGFloat = 2
+        extraLineHeight: CGFloat = 2,
+        lineHeight: CGFloat? = nil,
+        unorderedIndentation: UnorderedListIndentation = .nestingLevels,
+        bulletFontSize: CGFloat? = nil
     ) {
         self.helpersEnabled = helpersEnabled
         self.autoClosePairsEnabled = autoClosePairsEnabled
         self.indentPerLevel = indentPerLevel
         self.maximumNestingLevel = maximumNestingLevel
         self.extraLineHeight = extraLineHeight
+        self.lineHeight = lineHeight
+        self.unorderedIndentation = unorderedIndentation
+        self.bulletFontSize = bulletFontSize
     }
 
     public static let `default` = ListStyle()

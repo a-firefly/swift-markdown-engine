@@ -191,8 +191,6 @@ enum MarkdownASTStyler {
 
     /// AST list-item decoration: indent paragraph, `•` bullet, checkbox + strikethrough, all caret-aware.
     private static func styleListItem(_ item: ListItem, ctx: Ctx, into attrs: inout [StyledRange]) {
-        guard ctx.config.lists.helpersEnabled else { return }
-
         // Line content (item line minus its trailing newline).
         var line = item.range
         while line.length > 0 {
@@ -226,7 +224,8 @@ enum MarkdownASTStyler {
             .size(withAttributes: [.font: ctx.baseFont]).width
         let depthIndent = CGFloat(MarkdownLists.indentLevel(from: ws)) * ctx.config.lists.indentPerLevel
         let ps = NSMutableParagraphStyle()
-        let lineHeight = ctx.baseLineHeight + ctx.config.lists.extraLineHeight
+        let lineHeight = ctx.config.lists.lineHeight
+            ?? (ctx.baseLineHeight + ctx.config.lists.extraLineHeight)
         ps.minimumLineHeight = lineHeight
         ps.maximumLineHeight = lineHeight
         ps.lineSpacing = 0
@@ -234,13 +233,29 @@ enum MarkdownASTStyler {
         ps.paragraphSpacingBefore = 0
         ps.tabStops = []
         ps.defaultTabInterval = ctx.config.lists.indentPerLevel
-        ps.firstLineHeadIndent = ctx.config.lists.indentPerLevel
-        // Wrapped lines hang under the first line's content (indent + marker
-        // width). No checkbox-specific extra: the box is a drawn overlay that
-        // doesn't change text advance, so adding it here (and only here, not to
-        // firstLineHeadIndent) shifted an unchecked task's wrapped lines right
-        // of its first line.
-        ps.headIndent = ctx.config.lists.indentPerLevel + depthIndent + markerWidth
+        if !item.ordered, item.checkbox == nil,
+           case .sourceWhitespace(let minimumSpaces) = ctx.config.lists.unorderedIndentation {
+            // mdnote compatibility: source-indented items keep their literal
+            // leading whitespace; top-level items receive the old editor's
+            // minimum two-space visual inset without rewriting the source.
+            let visualWhitespace = ws.isEmpty
+                ? String(repeating: " ", count: max(0, minimumSpaces))
+                : ws
+            let visualIndentWidth = (visualWhitespace as NSString)
+                .size(withAttributes: [.font: ctx.baseFont]).width
+            let visualPrefixWidth = ((visualWhitespace + "• ") as NSString)
+                .size(withAttributes: [.font: ctx.baseFont]).width
+            ps.firstLineHeadIndent = ws.isEmpty ? visualIndentWidth : 0
+            ps.headIndent = visualPrefixWidth
+        } else {
+            ps.firstLineHeadIndent = ctx.config.lists.indentPerLevel
+            // Wrapped lines hang under the first line's content (indent + marker
+            // width). No checkbox-specific extra: the box is a drawn overlay that
+            // doesn't change text advance, so adding it here (and only here, not to
+            // firstLineHeadIndent) shifted an unchecked task's wrapped lines right
+            // of its first line.
+            ps.headIndent = ctx.config.lists.indentPerLevel + depthIndent + markerWidth
+        }
         attrs.append((line, [.paragraphStyle: ps]))
 
         // 2. Marker decoration (suppressed while the caret edits the syntax).

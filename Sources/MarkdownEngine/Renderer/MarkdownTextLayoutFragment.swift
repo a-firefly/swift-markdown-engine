@@ -56,9 +56,9 @@ final class MarkdownTextLayoutFragment: NSTextLayoutFragment {
     /// and block images drawn below text via paragraphSpacing.
     override var renderingSurfaceBounds: CGRect {
         var bounds = super.renderingSurfaceBounds
-        // Task checkboxes too: the box draws left of the first glyph (marker
-        // slot), outside the default text surface — TextKit would clip it.
-        if hasCodeBlockBackground || hasThematicBreak || hasBlockquote || hasTaskCheckbox {
+        // Task checkboxes and enlarged bullets may draw left of their source
+        // glyph slots, outside the default text surface — TextKit would clip them.
+        if hasCodeBlockBackground || hasThematicBreak || hasBlockquote || hasTaskCheckbox || hasBulletMarker {
             let containerWidth = textLayoutManager?.textContainer?.size.width ?? bounds.width
             // Extend left to container edge
             bounds.origin.x = -layoutFragmentFrame.origin.x
@@ -192,6 +192,18 @@ final class MarkdownTextLayoutFragment: NSTextLayoutFragment {
         var found = false
         ts.enumerateAttribute(.taskCheckbox, in: range, options: []) { value, _, stop in
             if value is Bool {
+                found = true
+                stop.pointee = true
+            }
+        }
+        return found
+    }
+
+    private var hasBulletMarker: Bool {
+        guard let ts = textStorage, let range = fragmentNSRange, range.length > 0 else { return false }
+        var found = false
+        ts.enumerateAttribute(.bulletMarker, in: range, options: []) { value, _, stop in
+            if value as? Bool == true {
                 found = true
                 stop.pointee = true
             }
@@ -509,9 +521,8 @@ final class MarkdownTextLayoutFragment: NSTextLayoutFragment {
     // MARK: - Bullet Markers
 
     /// Paint a `•` over every hidden bullet marker (`.bulletMarker`). The
-    /// glyph is drawn in the same font as the source so its baseline matches
-    /// the surrounding text, and centered within the original marker char's
-    /// advance so a `•` of a different width still sits where `-`/`*`/`+` was.
+    /// glyph may use a configured size, follows the source text's baseline
+    /// offset, and stays centered within the original marker char's advance.
     private func drawBulletMarkers(at point: CGPoint, in context: CGContext) {
         guard let ts = textStorage, let range = fragmentNSRange, range.length > 0 else { return }
         let selectionRanges: [NSRange] = {
@@ -524,8 +535,9 @@ final class MarkdownTextLayoutFragment: NSTextLayoutFragment {
         let nsContext = NSGraphicsContext(cgContext: context, flipped: true)
         NSGraphicsContext.current = nsContext
 
-        let theme = (textLayoutManager?.textContainer?.textView as? NativeTextView)?
-            .configuration.theme ?? .default
+        let nativeTextView = textLayoutManager?.textContainer?.textView as? NativeTextView
+        let configuration = nativeTextView?.configuration ?? .default
+        let theme = configuration.theme
         let storageString = ts.string as NSString
 
         ts.enumerateAttribute(.bulletMarker, in: range, options: []) { [weak self] value, attrRange, _ in
@@ -534,18 +546,36 @@ final class MarkdownTextLayoutFragment: NSTextLayoutFragment {
             if selectionRanges.contains(where: { NSIntersectionRange($0, attrRange).length > 0 }) { return }
             guard let pos = self.drawPosition(forDocumentCharAt: attrRange.location, point: point) else { return }
 
-            let font = (ts.attribute(.font, at: attrRange.location, effectiveRange: nil) as? NSFont)
+            let sourceFont = (ts.attribute(.font, at: attrRange.location, effectiveRange: nil) as? NSFont)
                 ?? (self.textLayoutManager?.textContainer?.textView?.font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize))
-            let bulletAttrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: theme.bodyText]
+            let bulletFont = BulletMarkerGeometry.font(
+                sourceFont: sourceFont,
+                pointSize: configuration.lists.bulletFontSize
+            )
+            let bulletAttrs: [NSAttributedString.Key: Any] = [
+                .font: bulletFont,
+                .foregroundColor: theme.bodyText,
+            ]
             let bullet = "•" as NSString
 
-            let markerWidth = storageString.substring(with: attrRange).size(withAttributes: [.font: font]).width
+            let markerWidth = storageString.substring(with: attrRange)
+                .size(withAttributes: [.font: sourceFont]).width
             let bulletWidth = bullet.size(withAttributes: bulletAttrs).width
-            let xOffset = max(0, (markerWidth - bulletWidth) / 2)
-            // Flipped context: text origin is its top edge, baseline sits one
-            // ascent below — so top = baseline − ascent aligns the glyph.
-            let topY = pos.baselineY - font.ascender
-            bullet.draw(at: CGPoint(x: pos.x + xOffset, y: topY), withAttributes: bulletAttrs)
+            let baselineOffset = (ts.attribute(
+                .baselineOffset,
+                at: attrRange.location,
+                effectiveRange: nil
+            ) as? CGFloat) ?? 0
+            let origin = BulletMarkerGeometry.origin(
+                markerX: pos.x,
+                markerWidth: markerWidth,
+                bulletWidth: bulletWidth,
+                baselineY: pos.baselineY,
+                baselineOffset: baselineOffset,
+                sourceFont: sourceFont,
+                bulletFont: bulletFont
+            )
+            bullet.draw(at: origin, withAttributes: bulletAttrs)
         }
     }
 
