@@ -77,13 +77,17 @@ struct ListParsingTests {
         #expect(blocks.contains { if case .paragraph = $0.kind { return true }; return false })
     }
 
-    /// The caret-crossing trigger must recognize the same task markers the
-    /// styler does — incl. `*`/`+` (the styler treats `* [ ]` as a task; if the
-    /// trigger disagrees the raw syntax won't reveal on caret entry).
-    @Test func taskTriggerRecognizesStarAndPlusMarkers() {
-        #expect(MarkdownStyler.taskSyntaxRange(at: 0, in: "- [ ] task") != nil)
-        #expect(MarkdownStyler.taskSyntaxRange(at: 0, in: "* [ ] task") != nil)
-        #expect(MarkdownStyler.taskSyntaxRange(at: 0, in: "+ [ ] task") != nil)
+    /// The permissive parser feeds one shared semantic policy to Presentation,
+    /// input, and caret invalidation; it does not need a second task regex.
+    @Test func defaultTaskSemanticsRecognizeStarAndPlusMarkers() throws {
+        for source in ["- [ ] task", "* [ ] task", "+ [ ] task"] {
+            let item = try #require(items(source)?.first)
+            #expect(TaskListSemantics.resolve(
+                item: item,
+                in: source as NSString,
+                style: .default
+            ) != nil)
+        }
     }
 
     /// A bare marker with no following space is NOT a list yet — typing `-`

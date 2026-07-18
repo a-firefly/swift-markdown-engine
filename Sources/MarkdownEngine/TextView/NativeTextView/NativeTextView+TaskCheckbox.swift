@@ -24,14 +24,22 @@ extension NativeTextView {
         guard let textContainer = textContainer,
               let bridge = layoutBridge,
               let storage = textStorage, storage.length > 0 else { return nil }
-        let boxSize = TaskCheckboxGeometry.size(for: baseFont)
+        let boxSize = TaskCheckboxGeometry.size(
+            for: baseFont,
+            preferredSize: configuration.lists.taskList.checkboxSize
+        )
+        let contentGap = configuration.lists.taskList.checkboxContentGap
         let scan = searchRange ?? NSRange(location: 0, length: storage.length)
         var hit: (range: NSRange, isChecked: Bool)?
         storage.enumerateAttribute(.taskCheckbox, in: scan, options: []) { value, attrRange, stop in
             guard let isChecked = value as? Bool else { return }
             let anchor = bridge.boundingRect(forCharacterRange: attrRange, in: textContainer)
             let rect = CGRect(
-                x: TaskCheckboxGeometry.boxX(contentX: anchor.minX, size: boxSize),
+                x: TaskCheckboxGeometry.boxX(
+                    contentX: anchor.minX,
+                    size: boxSize,
+                    contentGap: contentGap
+                ),
                 y: anchor.minY,
                 width: boxSize,
                 height: max(anchor.height, boxSize)
@@ -61,15 +69,16 @@ extension NativeTextView {
 
         let replacement = hitIsChecked ? "[ ]" : "[x]"
         if shouldChangeText(in: effectiveRange, replacementString: replacement) {
+            // Keep the character replacement and its hidden presentation in
+            // one TextStorage transaction. Otherwise TextKit can briefly lay
+            // out `[x]` with the previous task state between edit callbacks.
+            storage.beginEditing()
             storage.replaceCharacters(in: effectiveRange, with: replacement)
             storage.addAttribute(.taskCheckbox, value: !hitIsChecked, range: effectiveRange)
             storage.addAttribute(.foregroundColor, value: NSColor.clear, range: effectiveRange)
+            storage.endEditing()
             didChangeText()
             bridge.invalidateDisplay(forCharacterRange: effectiveRange)
-            if let coord = delegate as? NativeTextViewCoordinator {
-                let paragraph = (storage.string as NSString).paragraphRange(for: effectiveRange)
-                coord.restyleParagraphs([paragraph], in: self)
-            }
         }
         return true
     }

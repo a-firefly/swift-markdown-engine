@@ -48,13 +48,18 @@ struct MarkdownLists {
         let prefixRange: NSRange
         let indentation: String
         let marker: String
+        let isTask: Bool
         let isEmpty: Bool
     }
 
     /// Resolves source details inside ranges already identified by the AST.
     /// This scans only whitespace anchored by semantic marker/checkbox ranges;
     /// it does not recognize list syntax independently.
-    private static func sourceListItem(_ item: ListItem, in text: NSString) -> SourceListItem? {
+    private static func sourceListItem(
+        _ item: ListItem,
+        in text: NSString,
+        taskStyle: TaskListStyle
+    ) -> SourceListItem? {
         guard item.range.location >= 0,
               item.marker.location >= item.range.location,
               NSMaxRange(item.range) <= text.length,
@@ -72,8 +77,9 @@ struct MarkdownLists {
             guard character == 0x20 || character == 0x09 else { break }
             prefixEnd += 1
         }
-        if let checkbox = item.checkbox {
-            prefixEnd = max(prefixEnd, NSMaxRange(checkbox))
+        let task = TaskListSemantics.resolve(item: item, in: text, style: taskStyle)
+        if let task {
+            prefixEnd = max(prefixEnd, NSMaxRange(task.checkboxRange))
             while prefixEnd < lineEnd {
                 let character = text.character(at: prefixEnd)
                 guard character == 0x20 || character == 0x09 else { break }
@@ -96,6 +102,7 @@ struct MarkdownLists {
             ),
             indentation: text.substring(with: indentationRange),
             marker: text.substring(with: item.marker),
+            isTask: task != nil,
             isEmpty: content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         )
     }
@@ -149,14 +156,15 @@ struct MarkdownLists {
         } else {
             marker = source.marker
         }
-        return source.indentation + marker + (item.checkbox == nil ? " " : " [ ] ")
+        return source.indentation + marker + (source.isTask ? " [ ] " : " ")
     }
 
     /// Remove the current line's leading marker and put the caret at line start (exit empty block on Enter).
     private static func removeLinePrefixAndExit(
         textView: NSTextView,
         currentLineRange: NSRange,
-        prefixLength: Int
+        prefixLength: Int,
+        additionalTSMReplayPrefixes: [String] = []
     ) -> Bool {
         let lineEnd = currentLineRange.location + currentLineRange.length
         let hasNewline = currentLineRange.length > 0
@@ -170,7 +178,8 @@ struct MarkdownLists {
         if let coordinator = textView.delegate as? NativeTextViewWrapper.Coordinator {
             coordinator.armTSMBlockExitSuppression(
                 location: currentLineRange.location,
-                removedPrefix: removedPrefix
+                removedPrefix: removedPrefix,
+                additionalReplayPrefixes: additionalTSMReplayPrefixes
             )
         }
         textView.setSelectedRange(NSRange(location: currentLineRange.location, length: 0))
@@ -289,7 +298,11 @@ struct MarkdownLists {
         if replacementString == "\t" && !isInCodeBlock {
             guard listsEnabled else { return true }
             guard let listItem,
-                  let source = sourceListItem(listItem, in: textView.string as NSString) else {
+                  let source = sourceListItem(
+                    listItem,
+                    in: textView.string as NSString,
+                    taskStyle: activeConfig.lists.taskList
+                  ) else {
                 return true
             }
             let insertionLocation = affectedCharRange.location
@@ -380,12 +393,20 @@ struct MarkdownLists {
             }
 
             if let listItem,
-               let source = sourceListItem(listItem, in: nsText) {
+               let source = sourceListItem(
+                   listItem,
+                   in: nsText,
+                   taskStyle: activeConfig.lists.taskList
+               ) {
                 if source.isEmpty {
+                    let taskMarkerPrefix = source.isTask
+                        ? [source.indentation + source.marker + " "]
+                        : []
                     return removeLinePrefixAndExit(
                         textView: textView,
                         currentLineRange: currentLineRange,
-                        prefixLength: source.prefixRange.length
+                        prefixLength: source.prefixRange.length,
+                        additionalTSMReplayPrefixes: taskMarkerPrefix
                     )
                 }
                 let newListItem = "\n" + continuationPrefix(for: source)

@@ -20,7 +20,10 @@ enum TaskCheckboxGeometry {
     static let gap: CGFloat = 2.0
 
     /// Side length of the square for the given (body) font.
-    static func size(for font: NSFont) -> CGFloat {
+    static func size(for font: NSFont, preferredSize: CGFloat? = nil) -> CGFloat {
+        if let preferredSize {
+            return max(1, preferredSize)
+        }
         let ascent = max(0, font.ascender)
         let descent = max(0, -font.descender)
         let fontHeight = max(1, ceil(ascent + descent))
@@ -28,8 +31,23 @@ enum TaskCheckboxGeometry {
         return max(1.0, min(floor(fontHeight * 1.2), floor(markerWidth * 1.2)))
     }
 
-    /// Left edge of the square: right-aligned to the content start x with `gap`.
-    static func boxX(contentX: CGFloat, size: CGFloat) -> CGFloat {
-        contentX - size - gap
+    /// Left edge of the square: right-aligned to the content start x with the configured gap.
+    static func boxX(contentX: CGFloat, size: CGFloat, contentGap: CGFloat = gap) -> CGFloat {
+        contentX - size - max(0, contentGap)
+    }
+
+    /// Top edge that centers the square on the body glyph box inside a fixed-height line.
+    static func boxY(
+        baselineY: CGFloat,
+        baselineOffset: CGFloat,
+        font: NSFont,
+        size: CGFloat
+    ) -> CGFloat {
+        let ascent = max(0, font.ascender)
+        let descent = max(0, -font.descender)
+        let glyphCenterY = baselineY
+            - baselineOffset
+            + (descent - ascent) / 2
+        return glyphCenterY - size / 2
     }
 }

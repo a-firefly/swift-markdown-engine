@@ -305,6 +305,65 @@ public enum ListParagraphIndentation: Sendable, Equatable {
 /// Compatibility name retained for existing unordered-list configuration.
 public typealias UnorderedListIndentation = ListParagraphIndentation
 
+/// Controls which AST list items are presented and edited as task items.
+public enum TaskListMarkerPolicy: Sendable, Equatable {
+    /// Accept task checkboxes after any ordered or unordered list marker.
+    case anyListMarker
+    /// Accept only the canonical mdnote `- [ ]` / `- [x]` form.
+    case dashOnly
+}
+
+/// Optional explicit checkbox palette. nil keeps the upstream SF Symbol look.
+public struct TaskCheckboxPalette: Sendable {
+    public var uncheckedBorder: NSColor
+    public var checkedFill: NSColor
+    public var checkedMark: NSColor
+
+    public init(
+        uncheckedBorder: NSColor,
+        checkedFill: NSColor,
+        checkedMark: NSColor
+    ) {
+        self.uncheckedBorder = uncheckedBorder
+        self.checkedFill = checkedFill
+        self.checkedMark = checkedMark
+    }
+}
+
+/// Task-list dialect, completed-text behavior, and checkbox appearance.
+public struct TaskListStyle: Sendable {
+    public var markerPolicy: TaskListMarkerPolicy
+    public var acceptsUppercaseX: Bool
+    public var requiresTrailingWhitespace: Bool
+    public var strikethroughCompletedItems: Bool
+    /// Optional absolute checkbox side length. nil derives it from the body font.
+    public var checkboxSize: CGFloat?
+    /// Horizontal gap between the drawn checkbox and task content.
+    public var checkboxContentGap: CGFloat
+    /// Optional explicit colors. nil preserves the upstream SF Symbol palette.
+    public var checkboxPalette: TaskCheckboxPalette?
+
+    public init(
+        markerPolicy: TaskListMarkerPolicy = .anyListMarker,
+        acceptsUppercaseX: Bool = true,
+        requiresTrailingWhitespace: Bool = false,
+        strikethroughCompletedItems: Bool = true,
+        checkboxSize: CGFloat? = nil,
+        checkboxContentGap: CGFloat = 2,
+        checkboxPalette: TaskCheckboxPalette? = nil
+    ) {
+        self.markerPolicy = markerPolicy
+        self.acceptsUppercaseX = acceptsUppercaseX
+        self.requiresTrailingWhitespace = requiresTrailingWhitespace
+        self.strikethroughCompletedItems = strikethroughCompletedItems
+        self.checkboxSize = checkboxSize
+        self.checkboxContentGap = max(0, checkboxContentGap)
+        self.checkboxPalette = checkboxPalette
+    }
+
+    public static let `default` = TaskListStyle()
+}
+
 /// Controls which source text Tab writes for one list nesting level.
 public enum ListIndentPolicy: Sendable, Equatable {
     /// Write one tab character (upstream default).
@@ -336,6 +395,8 @@ public struct ListStyle: Sendable {
     public var unorderedIndentation: ListParagraphIndentation
     /// Paragraph geometry used for ordered lists.
     public var orderedIndentation: ListParagraphIndentation
+    /// Task-list dialect and presentation behavior.
+    public var taskList: TaskListStyle
     /// Optional absolute font size for the drawn unordered-list bullet. nil
     /// keeps the source marker's font size.
     public var bulletFontSize: CGFloat?
@@ -350,6 +411,7 @@ public struct ListStyle: Sendable {
         lineHeight: CGFloat? = nil,
         unorderedIndentation: ListParagraphIndentation = .nestingLevels,
         orderedIndentation: ListParagraphIndentation = .nestingLevels,
+        taskList: TaskListStyle = .default,
         bulletFontSize: CGFloat? = nil
     ) {
         self.helpersEnabled = helpersEnabled
@@ -361,6 +423,7 @@ public struct ListStyle: Sendable {
         self.lineHeight = lineHeight
         self.unorderedIndentation = unorderedIndentation
         self.orderedIndentation = orderedIndentation
+        self.taskList = taskList
         self.bulletFontSize = bulletFontSize
     }
 

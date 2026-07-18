@@ -80,11 +80,12 @@ public final class NativeTextViewCoordinator: NSObject, NSTextViewDelegate {
     struct PendingTSMBlockExitSuppression {
         let location: Int
         let removedPrefix: String
+        let replayPrefixes: Set<String>
         let generation: UInt64
     }
     /// Guards the second NSTextInputContext/TSM channel after Enter exits an
-    /// empty list or blockquote. It is intentionally matched to the exact
-    /// removed prefix so ordinary typing is never swallowed.
+    /// empty list or blockquote. It only matches the removed semantic prefix
+    /// and explicitly registered TSM replay variants.
     var pendingTSMBlockExitSuppression: PendingTSMBlockExitSuppression?
     var tsmBlockExitSuppressionGeneration: UInt64 = 0
     var isWritingToolsActive: Bool = false

@@ -606,12 +606,28 @@ final class MarkdownTextLayoutFragment: NSTextLayoutFragment {
             // char's font (0.1pt in a heading-first doc → 1px boxes).
             let font = (textLayoutManager?.textContainer?.textView as? NativeTextView)?.baseFont
                 ?? NSFont.systemFont(ofSize: NSFont.systemFontSize)
-            let ascent = max(0, font.ascender)
-            let descent = max(0, -font.descender)
-            let size = TaskCheckboxGeometry.size(for: font)
-            let boxX = TaskCheckboxGeometry.boxX(contentX: pos.x, size: size)
-            let centerY = pos.baselineY + (descent - ascent) / 2
-            let boxY = centerY - size / 2
+            let taskStyle = (textLayoutManager?.textContainer?.textView as? NativeTextView)?
+                .configuration.lists.taskList ?? .default
+            let size = TaskCheckboxGeometry.size(
+                for: font,
+                preferredSize: taskStyle.checkboxSize
+            )
+            let baselineOffset = (ts.attribute(
+                .baselineOffset,
+                at: attrRange.location,
+                effectiveRange: nil
+            ) as? NSNumber)?.doubleValue ?? 0
+            let boxX = TaskCheckboxGeometry.boxX(
+                contentX: pos.x,
+                size: size,
+                contentGap: taskStyle.checkboxContentGap
+            )
+            let boxY = TaskCheckboxGeometry.boxY(
+                baselineY: pos.baselineY,
+                baselineOffset: CGFloat(baselineOffset),
+                font: font,
+                size: size
+            )
 
             let scale = textLayoutManager?.textContainer?.textView?.window?.backingScaleFactor
                 ?? NSScreen.main?.backingScaleFactor ?? 2.0
@@ -621,19 +637,61 @@ final class MarkdownTextLayoutFragment: NSTextLayoutFragment {
             let boxRect = CGRect(x: alignToPixel(boxX), y: alignToPixel(boxY), width: size, height: size)
             guard !boxRect.isEmpty, !boxRect.isNull else { return }
 
-            let iconInset = max(0.0, size * 0.01)
-            let iconRect = boxRect.insetBy(dx: iconInset, dy: iconInset)
-            let symbolName = isChecked ? "checkmark.square.fill" : "square"
-            if let baseSymbol = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil) {
-                let sizeConfig = NSImage.SymbolConfiguration(pointSize: iconRect.height, weight: .regular)
-                let theme = (textLayoutManager?.textContainer?.textView as? NativeTextView)?.configuration.theme ?? .default
-                let tint = isChecked ? theme.bodyText : theme.mutedText
-                let colorConfig = NSImage.SymbolConfiguration(hierarchicalColor: tint)
-                let symbolConfig = sizeConfig.applying(colorConfig)
-                let symbol = baseSymbol.withSymbolConfiguration(symbolConfig) ?? baseSymbol
-                symbol.draw(in: iconRect)
+            if let palette = taskStyle.checkboxPalette {
+                drawTaskCheckbox(
+                    isChecked: isChecked,
+                    in: boxRect,
+                    palette: palette
+                )
+            } else {
+                let iconInset = max(0.0, size * 0.01)
+                let iconRect = boxRect.insetBy(dx: iconInset, dy: iconInset)
+                let symbolName = isChecked ? "checkmark.square.fill" : "square"
+                if let baseSymbol = NSImage(systemSymbolName: symbolName, accessibilityDescription: nil) {
+                    let sizeConfig = NSImage.SymbolConfiguration(pointSize: iconRect.height, weight: .regular)
+                    let theme = (textLayoutManager?.textContainer?.textView as? NativeTextView)?.configuration.theme ?? .default
+                    let tint = isChecked ? theme.bodyText : theme.mutedText
+                    let colorConfig = NSImage.SymbolConfiguration(hierarchicalColor: tint)
+                    let symbolConfig = sizeConfig.applying(colorConfig)
+                    let symbol = baseSymbol.withSymbolConfiguration(symbolConfig) ?? baseSymbol
+                    symbol.draw(in: iconRect)
+                }
             }
         }
+    }
+
+    private func drawTaskCheckbox(
+        isChecked: Bool,
+        in rect: CGRect,
+        palette: TaskCheckboxPalette
+    ) {
+        let lineWidth = max(1, rect.width * 0.09)
+        let outlineRect = rect.insetBy(dx: lineWidth / 2, dy: lineWidth / 2)
+        let outline = NSBezierPath(
+            roundedRect: outlineRect,
+            xRadius: rect.width * 0.18,
+            yRadius: rect.height * 0.18
+        )
+        outline.lineWidth = lineWidth
+
+        guard isChecked else {
+            palette.uncheckedBorder.setStroke()
+            outline.stroke()
+            return
+        }
+
+        palette.checkedFill.setFill()
+        outline.fill()
+
+        let check = NSBezierPath()
+        check.lineWidth = max(1.4, rect.width * 0.13)
+        check.lineCapStyle = .round
+        check.lineJoinStyle = .round
+        check.move(to: CGPoint(x: rect.minX + rect.width * 0.23, y: rect.minY + rect.height * 0.52))
+        check.line(to: CGPoint(x: rect.minX + rect.width * 0.43, y: rect.minY + rect.height * 0.70))
+        check.line(to: CGPoint(x: rect.minX + rect.width * 0.78, y: rect.minY + rect.height * 0.30))
+        palette.checkedMark.setStroke()
+        check.stroke()
     }
 }
 

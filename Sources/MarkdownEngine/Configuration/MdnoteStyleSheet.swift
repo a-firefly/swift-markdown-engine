@@ -87,6 +87,8 @@ public struct MdnoteMetrics: Sendable {
     public var unorderedListMinimumIndentSpaces: Int
     public var orderedListMinimumIndentSpaces: Int
     public var unorderedListBulletFontSize: CGFloat
+    public var taskCheckboxSize: CGFloat
+    public var taskCheckboxContentGap: CGFloat
 
     public init(
         bodyFontSize: CGFloat = 15,
@@ -98,7 +100,9 @@ public struct MdnoteMetrics: Sendable {
         paragraphSpacingFactor: CGFloat = 0,
         unorderedListMinimumIndentSpaces: Int = 2,
         orderedListMinimumIndentSpaces: Int = 2,
-        unorderedListBulletFontSize: CGFloat = 30
+        unorderedListBulletFontSize: CGFloat = 30,
+        taskCheckboxSize: CGFloat = 14,
+        taskCheckboxContentGap: CGFloat = 6
     ) {
         self.bodyFontSize = bodyFontSize
         self.bodyLineHeight = bodyLineHeight
@@ -110,6 +114,8 @@ public struct MdnoteMetrics: Sendable {
         self.unorderedListMinimumIndentSpaces = unorderedListMinimumIndentSpaces
         self.orderedListMinimumIndentSpaces = orderedListMinimumIndentSpaces
         self.unorderedListBulletFontSize = unorderedListBulletFontSize
+        self.taskCheckboxSize = taskCheckboxSize
+        self.taskCheckboxContentGap = taskCheckboxContentGap
     }
 
     public static let `default` = MdnoteMetrics()
@@ -186,6 +192,19 @@ public struct MdnoteStyleSheet: Sendable {
                 ),
                 orderedIndentation: .sourceWhitespace(
                     minimumSpaces: metrics.orderedListMinimumIndentSpaces
+                ),
+                taskList: TaskListStyle(
+                    markerPolicy: .dashOnly,
+                    acceptsUppercaseX: false,
+                    requiresTrailingWhitespace: true,
+                    strikethroughCompletedItems: false,
+                    checkboxSize: metrics.taskCheckboxSize,
+                    checkboxContentGap: metrics.taskCheckboxContentGap,
+                    checkboxPalette: TaskCheckboxPalette(
+                        uncheckedBorder: theme.taskUncheckedBorder,
+                        checkedFill: theme.taskCheckedFill,
+                        checkedMark: theme.taskCheckedMark
+                    )
                 ),
                 bulletFontSize: metrics.unorderedListBulletFontSize
             ),

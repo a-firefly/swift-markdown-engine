@@ -202,23 +202,47 @@ enum MarkdownASTStyler {
         // 1. Indent paragraph style (hanging indent so wrapped lines align).
         let wsRange = NSRange(location: item.range.location, length: item.marker.location - item.range.location)
         let ws = ctx.ns.substring(with: wsRange)
+        let task = TaskListSemantics.resolve(
+            item: item,
+            in: ctx.ns,
+            style: ctx.config.lists.taskList
+        )
+        var markerSpacingEnd = NSMaxRange(item.marker)
+        while markerSpacingEnd < NSMaxRange(line) {
+            let character = ctx.ns.character(at: markerSpacingEnd)
+            guard character == 0x20 || character == 0x09 else { break }
+            markerSpacingEnd += 1
+        }
+        let markerAndSpacing = NSRange(
+            location: item.marker.location,
+            length: markerSpacingEnd - item.marker.location
+        )
         // Revealed while the caret edits the syntax (same test as the early
         // return below): the raw `- [ ]` stays at full advance.
         let taskRevealed: Bool = {
-            guard let box = item.checkbox else { return false }
-            let syntax = NSRange(location: item.marker.location, length: NSMaxRange(box) - item.marker.location)
-            return NSLocationInRange(ctx.caret, syntax) || ctx.caret == NSMaxRange(box)
+            guard let task else { return false }
+            return NSLocationInRange(ctx.caret, task.syntaxRange)
+                || ctx.caret == NSMaxRange(task.checkboxRange)
         }()
         // Hidden task item shares the bullet geometry: `[ ] ` collapses to ~zero
         // advance below, so the hanging indent measures only `- ` and task
         // content aligns with bullet content (the box replaces the bullet slot).
         let markerGroup: NSRange
-        if let box = item.checkbox, !taskRevealed {
-            markerGroup = NSRange(location: item.marker.location,
-                                  length: box.location - item.marker.location)
+        if task != nil, !taskRevealed {
+            markerGroup = markerAndSpacing
+        } else if let task {
+            var prefixEnd = NSMaxRange(task.checkboxRange)
+            while prefixEnd < NSMaxRange(line) {
+                let character = ctx.ns.character(at: prefixEnd)
+                guard character == 0x20 || character == 0x09 else { break }
+                prefixEnd += 1
+            }
+            markerGroup = NSRange(
+                location: item.marker.location,
+                length: prefixEnd - item.marker.location
+            )
         } else {
-            markerGroup = NSRange(location: item.marker.location,
-                                  length: item.contentRange.location - item.marker.location)
+            markerGroup = markerAndSpacing
         }
         let markerWidth = (ctx.ns.substring(with: markerGroup) as NSString)
             .size(withAttributes: [.font: ctx.baseFont]).width
@@ -236,23 +260,64 @@ enum MarkdownASTStyler {
         let paragraphIndentation = item.ordered
             ? ctx.config.lists.orderedIndentation
             : ctx.config.lists.unorderedIndentation
-        if item.checkbox == nil,
-           case .sourceWhitespace(let minimumSpaces) = paragraphIndentation {
+        if case .sourceWhitespace(let minimumSpaces) = paragraphIndentation {
             // mdnote compatibility: source-indented list items keep their
             // literal leading whitespace; top-level items receive a minimum
             // visual inset without rewriting their Markdown source.
             let visualWhitespace = ws.isEmpty
                 ? String(repeating: " ", count: max(0, minimumSpaces))
                 : ws
-            let visibleMarkerGroup = item.ordered
-                ? ctx.ns.substring(with: markerGroup)
-                : "• "
+            let visibleMarkerGroup: String
+            if task != nil {
+                visibleMarkerGroup = ctx.ns.substring(with: markerGroup)
+            } else if item.ordered {
+                visibleMarkerGroup = ctx.ns.substring(with: markerGroup)
+            } else {
+                visibleMarkerGroup = "• "
+            }
             let visualIndentWidth = (visualWhitespace as NSString)
                 .size(withAttributes: [.font: ctx.baseFont]).width
             let visualPrefixWidth = ((visualWhitespace + visibleMarkerGroup) as NSString)
                 .size(withAttributes: [.font: ctx.baseFont]).width
-            ps.firstLineHeadIndent = ws.isEmpty ? visualIndentWidth : 0
-            ps.headIndent = visualPrefixWidth
+            if let task, !taskRevealed {
+                // The collapsed source marker is narrower than the drawn
+                // checkbox. Reserve its exact visual slot so the box starts
+                // after the source/minimum indent and content + soft wraps
+                // begin after the box instead of overlapping it.
+                let checkboxSize = TaskCheckboxGeometry.size(
+                    for: ctx.baseFont,
+                    preferredSize: ctx.config.lists.taskList.checkboxSize
+                )
+                let checkboxSlotWidth = checkboxSize
+                    + ctx.config.lists.taskList.checkboxContentGap
+                let sourceMarkerWidth = (visibleMarkerGroup as NSString)
+                    .size(withAttributes: [.font: ctx.baseFont]).width
+                let slotCorrection = max(0, checkboxSlotWidth - sourceMarkerWidth)
+                // 0.1pt hidden source is not truly zero-width: `[ ] ` and
+                // `[x] ` differ by a few hundredths of a point. Compensate
+                // that exact advance in the first-line indent so toggling a
+                // checkbox cannot move CJK glyphs across a subpixel boundary.
+                let hiddenPrefixEnd = max(
+                    NSMaxRange(task.checkboxRange),
+                    item.contentRange.location
+                )
+                let hiddenPrefixRange = NSRange(
+                    location: task.checkboxRange.location,
+                    length: hiddenPrefixEnd - task.checkboxRange.location
+                )
+                let hiddenPrefixWidth = (ctx.ns.substring(with: hiddenPrefixRange) as NSString)
+                    .size(withAttributes: [.font: ctx.inlineMarkerFont]).width
+                ps.firstLineHeadIndent = max(
+                    0,
+                    (ws.isEmpty ? visualIndentWidth : 0)
+                        + slotCorrection
+                        - hiddenPrefixWidth
+                )
+                ps.headIndent = visualIndentWidth + max(checkboxSlotWidth, sourceMarkerWidth)
+            } else {
+                ps.firstLineHeadIndent = ws.isEmpty ? visualIndentWidth : 0
+                ps.headIndent = visualPrefixWidth
+            }
         } else {
             ps.firstLineHeadIndent = ctx.config.lists.indentPerLevel
             // Wrapped lines hang under the first line's content (indent + marker
@@ -265,23 +330,26 @@ enum MarkdownASTStyler {
         attrs.append((line, [.paragraphStyle: ps]))
 
         // 2. Marker decoration (suppressed while the caret edits the syntax).
-        if let box = item.checkbox {
+        if let task {
             if taskRevealed { return }
+            let box = task.checkboxRange
             let spacer = NSRange(location: NSMaxRange(item.marker), length: box.location - NSMaxRange(item.marker))
             // `- ` keeps full advance (the box's slot, like the bullet `•`);
             // `[ ]` + trailing space collapse to the hidden-marker font so the
             // content starts at the bullet-content x.
             attrs.append((item.marker, [.foregroundColor: NSColor.clear]))
             if spacer.length > 0 { attrs.append((spacer, [.foregroundColor: NSColor.clear])) }
-            attrs.append((box, [.taskCheckbox: item.checked, .foregroundColor: NSColor.clear,
+            attrs.append((box, [.taskCheckbox: task.isChecked, .foregroundColor: NSColor.clear,
                                 .font: ctx.inlineMarkerFont]))
             let postGap = NSRange(location: NSMaxRange(box),
                                   length: item.contentRange.location - NSMaxRange(box))
             if postGap.length > 0 {
                 attrs.append((postGap, [.foregroundColor: NSColor.clear, .font: ctx.inlineMarkerFont]))
             }
-            if item.checked, NSMaxRange(item.range) > NSMaxRange(box) {
-                attrs.append((NSRange(location: NSMaxRange(box), length: NSMaxRange(item.range) - NSMaxRange(box)), [
+            if task.isChecked,
+               ctx.config.lists.taskList.strikethroughCompletedItems,
+               item.contentRange.length > 0 {
+                attrs.append((item.contentRange, [
                     .strikethroughStyle: NSUnderlineStyle.single.rawValue,
                     .strikethroughColor: ctx.theme.strikethroughColor,
                 ]))

@@ -31,13 +31,37 @@ extension NativeTextViewCoordinator {
         return DocumentAST.listItem(in: lineRange, text: text)
     }
 
-    func armTSMBlockExitSuppression(location: Int, removedPrefix: String) {
+    /// AST-backed task syntax membership used to invalidate Presentation when
+    /// the caret enters or leaves a checkbox prefix.
+    private func semanticTaskSyntaxRange(
+        at location: Int,
+        in text: NSString,
+        parsed: ParsedDocument
+    ) -> NSRange? {
+        guard let item = semanticListItem(at: location, in: text, parsed: parsed),
+              let task = TaskListSemantics.resolve(
+                item: item,
+                in: text,
+                style: configuration.lists.taskList
+              ) else { return nil }
+        return NSLocationInRange(location, task.syntaxRange)
+            || location == NSMaxRange(task.checkboxRange)
+            ? task.syntaxRange
+            : nil
+    }
+
+    func armTSMBlockExitSuppression(
+        location: Int,
+        removedPrefix: String,
+        additionalReplayPrefixes: [String] = []
+    ) {
         guard !removedPrefix.isEmpty else { return }
         tsmBlockExitSuppressionGeneration &+= 1
         let generation = tsmBlockExitSuppressionGeneration
         pendingTSMBlockExitSuppression = PendingTSMBlockExitSuppression(
             location: location,
             removedPrefix: removedPrefix,
+            replayPrefixes: Set([removedPrefix] + additionalReplayPrefixes.filter { !$0.isEmpty }),
             generation: generation
         )
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
@@ -56,7 +80,7 @@ extension NativeTextViewCoordinator {
             || affectedRange.location == NSNotFound
         return isExpectedLocation
             && affectedRange.length == 0
-            && replacementString == pending.removedPrefix
+            && replacementString.map(pending.replayPrefixes.contains) == true
     }
 
     /// Supplies a per-document `UndoManager` to the text view.
@@ -472,9 +496,13 @@ extension NativeTextViewCoordinator {
         // cursor-out (after editing the brackets) leaves the line stuck on
         // raw chars.
         let prevTaskSyntax = previousCaretLocation.flatMap {
-            MarkdownStyler.taskSyntaxRange(at: $0, in: docText)
+            semanticTaskSyntaxRange(at: $0, in: nsText, parsed: parsed)
         }
-        let currentTaskSyntax = MarkdownStyler.taskSyntaxRange(at: selLoc, in: docText)
+        let currentTaskSyntax = semanticTaskSyntaxRange(
+            at: selLoc,
+            in: nsText,
+            parsed: parsed
+        )
         let taskSyntaxChanged = prevTaskSyntax?.location != currentTaskSyntax?.location
             || prevTaskSyntax?.length != currentTaskSyntax?.length
         // Caret crossings in/out of a thematic-break (HR) line also need a
