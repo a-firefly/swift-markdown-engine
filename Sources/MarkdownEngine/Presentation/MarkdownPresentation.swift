@@ -88,7 +88,7 @@ enum MarkdownPresentationResolver {
         if let checked = attributes[.taskCheckbox] as? Bool {
             return InteractionRegion(kind: .taskCheckbox(isChecked: checked), range: range)
         }
-        if attributes[.bulletMarker] as? Bool == true {
+        if attributes[.markdownListPrefix] as? Bool == true {
             return InteractionRegion(kind: .listPrefix, range: range)
         }
         if let target = attributes[.markdownLinkTarget] as? String {

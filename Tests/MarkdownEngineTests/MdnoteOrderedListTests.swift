@@ -42,7 +42,10 @@ struct MdnoteOrderedListTests {
         #expect(abs(paragraph.firstLineHeadIndent - expectedFirstLineIndent) < 0.01)
         #expect(abs(paragraph.headIndent - expectedWrappedIndent) < 0.01)
         #expect(presentation.decorations.isEmpty)
-        #expect(presentation.interactionRegions.isEmpty)
+        #expect(presentation.interactionRegions == [InteractionRegion(
+            kind: .listPrefix,
+            range: NSRange(location: 0, length: 3)
+        )])
         #expect(!isHidden(NSRange(location: 0, length: 2), in: presentation.styledRanges))
     }
 

@@ -14,6 +14,7 @@ extension NSAttributedString.Key {
     public static let wikiLinkID = NSAttributedString.Key("NodeLinkID")
     public static let taskCheckbox = NSAttributedString.Key("TaskCheckbox")
     static let markdownLinkTarget = NSAttributedString.Key("MarkdownLinkTarget")
+    static let markdownListPrefix = NSAttributedString.Key("MarkdownListPrefix")
 }
 
 enum MarkdownTokenKind: Equatable {

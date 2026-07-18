@@ -9,6 +9,33 @@
 import AppKit
 
 extension NativeTextView {
+    func listContentStart(forInsertionAt location: Int) -> Int? {
+        presentationInteractionRegions.first { region in
+            region.kind == .listPrefix
+                && NSLocationInRange(location, region.range)
+        }.map { NSMaxRange($0.range) }
+    }
+
+    /// A plain click on hidden list syntax is caret placement, not syntax
+    /// editing. Task-checkbox controls get first refusal in `mouseDown`; all
+    /// remaining prefix clicks land at the semantic content boundary.
+    func snapCaretFromListPrefixClick(_ event: NSEvent) -> Bool {
+        guard isEditable,
+              !configuration.rawSourceMode,
+              configuration.lists.helpersEnabled,
+              event.clickCount == 1,
+              event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty else {
+            return false
+        }
+        let point = convert(event.locationInWindow, from: nil)
+        let location = characterIndexForInsertion(at: point)
+        guard let contentStart = listContentStart(forInsertionAt: location) else {
+            return false
+        }
+        setSelectedRange(NSRange(location: contentStart, length: 0))
+        return true
+    }
+
     func applyInteractionPresentation(
         _ presentation: MarkdownPresentation,
         documentLength: Int

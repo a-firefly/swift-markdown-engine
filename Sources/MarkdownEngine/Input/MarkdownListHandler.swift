@@ -514,6 +514,91 @@ struct MarkdownLists {
         return false
     }
 
+    /// Routes list-boundary caret commands through the AST-projected
+    /// InteractionRegion cache. Normal character navigation remains AppKit's
+    /// responsibility.
+    static func handleNavigationCommand(
+        textView: NSTextView,
+        commandSelector: Selector
+    ) -> Bool {
+        guard let nativeTextView = textView as? NativeTextView,
+              nativeTextView.configuration.lists.helpersEnabled,
+              textView.selectedRange().length == 0 else { return false }
+        let text = textView.string as NSString
+        let location = min(textView.selectedRange().location, text.length)
+        let prefixes = nativeTextView.presentationInteractionRegions.filter {
+            $0.kind == .listPrefix
+        }
+
+        if commandSelector == #selector(NSResponder.moveLeft(_:)),
+           let prefix = prefixes.first(where: { NSMaxRange($0.range) == location }) {
+            textView.setSelectedRange(NSRange(
+                location: max(0, prefix.range.location - 1),
+                length: 0
+            ))
+            return true
+        }
+
+        if commandSelector == #selector(NSResponder.moveRight(_:)) {
+            if let prefix = prefixes.first(where: {
+                NSLocationInRange(location, $0.range)
+            }) {
+                textView.setSelectedRange(NSRange(
+                    location: NSMaxRange(prefix.range),
+                    length: 0
+                ))
+                return true
+            }
+
+            if let nextLineStart = nextLineStart(after: location, in: text),
+               let prefix = prefixes.first(where: {
+                   $0.range.location == nextLineStart
+               }) {
+                textView.setSelectedRange(NSRange(
+                    location: NSMaxRange(prefix.range),
+                    length: 0
+                ))
+                return true
+            }
+        }
+
+        let commandName = NSStringFromSelector(commandSelector)
+        if commandName == "moveToBeginningOfLine:"
+            || commandName == "moveToLeftEndOfLine:" {
+            let lineRange = text.lineRange(for: NSRange(
+                location: location,
+                length: 0
+            ))
+            if let prefix = prefixes.first(where: {
+                $0.range.location >= lineRange.location
+                    && $0.range.location < NSMaxRange(lineRange)
+            }) {
+                textView.setSelectedRange(NSRange(
+                    location: NSMaxRange(prefix.range),
+                    length: 0
+                ))
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func nextLineStart(
+        after location: Int,
+        in text: NSString
+    ) -> Int? {
+        guard location >= 0, location < text.length else { return nil }
+        let first = text.character(at: location)
+        guard first == 0x0A || first == 0x0D else { return nil }
+        var next = location + 1
+        if first == 0x0D,
+           next < text.length,
+           text.character(at: next) == 0x0A {
+            next += 1
+        }
+        return next < text.length ? next : nil
+    }
+
     private static func isLineBreak(at location: Int, in text: NSString) -> Bool {
         guard location >= 0, location < text.length else { return false }
         let character = text.character(at: location)

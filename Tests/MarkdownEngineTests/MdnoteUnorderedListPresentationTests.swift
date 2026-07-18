@@ -30,6 +30,12 @@ struct MdnoteUnorderedListPresentationTests {
 
         let presentation = resolve(source, styleSheet: styleSheet)
         let expectedMarkers = Set(items.map(\.marker))
+        let expectedPrefixes = Set(items.map {
+            NSRange(
+                location: $0.range.location,
+                length: $0.contentRange.location - $0.range.location
+            )
+        })
         let bulletRanges = Set(presentation.decorations.compactMap {
             $0.kind == .bullet ? $0.range : nil
         })
@@ -42,7 +48,7 @@ struct MdnoteUnorderedListPresentationTests {
         let expectedWrappedIndent = ("  • " as NSString).size(withAttributes: [.font: font]).width
 
         #expect(bulletRanges == expectedMarkers)
-        #expect(interactionRanges == expectedMarkers)
+        #expect(interactionRanges == expectedPrefixes)
         #expect(paragraph.minimumLineHeight == 27)
         #expect(paragraph.maximumLineHeight == 27)
         #expect(abs(paragraph.firstLineHeadIndent - expectedFirstLineIndent) < 0.01)
@@ -95,7 +101,12 @@ struct MdnoteUnorderedListPresentationTests {
         let paragraph = try #require(effectiveParagraph(in: presentation.styledRanges, at: 0))
 
         #expect(!presentation.decorations.contains { $0.kind == .bullet })
-        #expect(!presentation.interactionRegions.contains { $0.kind == .listPrefix })
+        #expect(presentation.interactionRegions.contains {
+            $0 == InteractionRegion(
+                kind: .listPrefix,
+                range: NSRange(location: 0, length: 2)
+            )
+        })
         #expect(paragraph.minimumLineHeight == 27)
     }
 

@@ -876,6 +876,12 @@ extension NativeTextViewCoordinator {
                 nextItem: nextItem
             )
         }
+        if MarkdownLists.handleNavigationCommand(
+            textView: textView,
+            commandSelector: commandSelector
+        ) {
+            return true
+        }
         if commandSelector == #selector(NSResponder.insertBacktab(_:)) {
             let text = textView.string as NSString
             let parsed = parsedDocument(for: textView.string)

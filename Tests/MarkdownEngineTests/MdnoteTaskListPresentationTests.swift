@@ -24,7 +24,9 @@ struct MdnoteTaskListPresentationTests {
             NSRange(location: 13, length: 3),
         ])
         #expect(presentation.interactionRegions.map(\.kind) == [
+            .listPrefix,
             .taskCheckbox(isChecked: false),
+            .listPrefix,
             .taskCheckbox(isChecked: true),
         ])
         #expect(!presentation.decorations.contains { $0.kind == .bullet })

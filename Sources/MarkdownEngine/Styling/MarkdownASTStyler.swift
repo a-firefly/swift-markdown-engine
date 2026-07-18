@@ -217,6 +217,20 @@ enum MarkdownASTStyler {
             location: item.marker.location,
             length: markerSpacingEnd - item.marker.location
         )
+        // Keep one stable semantic hit region for the complete source prefix.
+        // Unlike the visual bullet/checkbox attributes this must remain present
+        // while syntax is revealed, so keyboard and mouse navigation never
+        // depend on transient presentation state.
+        let prefixEnd = task == nil
+            ? markerSpacingEnd
+            : item.contentRange.location
+        let prefix = NSRange(
+            location: item.range.location,
+            length: max(0, prefixEnd - item.range.location)
+        )
+        if prefix.length > 0 {
+            attrs.append((prefix, [.markdownListPrefix: true]))
+        }
         // Revealed while the caret edits the syntax (same test as the early
         // return below): the raw `- [ ]` stays at full advance.
         let taskRevealed: Bool = {
