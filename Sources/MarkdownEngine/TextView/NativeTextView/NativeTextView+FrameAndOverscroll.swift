@@ -304,6 +304,45 @@ extension NativeTextView {
         PerfTrace.accumulate("reveal") { revealRangeIfNeeded(range) }
     }
 
+    /// AppKit asks to reveal the insertion point before `textDidChange` has
+    /// measured a newly inserted line and enlarged the managed document view.
+    /// At the old scroll limit that request is clamped away. Re-run the reveal
+    /// after the frame update, but only for edits that actually inserted a line
+    /// break; ordinary typing keeps the existing single reveal path.
+    @discardableResult
+    func revealCaretAfterLineBreakEdit(in editedRange: NSRange) -> Bool {
+        let ns = string as NSString
+        let selection = selectedRange()
+        guard selection.length == 0,
+              editedRange.location != NSNotFound,
+              editedRange.location >= 0,
+              NSMaxRange(editedRange) <= ns.length,
+              editedRange.length > 0,
+              ns.rangeOfCharacter(
+                  from: .newlines,
+                  options: [],
+                  range: editedRange
+              ).location != NSNotFound else { return false }
+
+        // Materialize the caret's new line (including the trailing extra-line
+        // fragment at EOF) before asking AppKit for its minimal scroll delta.
+        if let tlm = textLayoutManager,
+           let tcm = tlm.textContentManager {
+            let revealOffset = min(selection.location, max(0, ns.length - 1))
+            if let start = tcm.location(
+                tlm.documentRange.location,
+                offsetBy: revealOffset
+            ) {
+                tlm.enumerateTextLayoutFragments(
+                    from: start,
+                    options: [.ensuresLayout, .ensuresExtraLineFragment]
+                ) { _ in false }
+            }
+        }
+        scrollRangeToVisible(selection)
+        return true
+    }
+
     private func revealRangeIfNeeded(_ range: NSRange) {
         if suppressAutoRevealOnce {
             suppressAutoRevealOnce = false
@@ -319,12 +358,9 @@ extension NativeTextView {
             propagateCaretRevealToEnclosingScroller(range: range)
             return
         }
-        // Only the reading column needs manual reveal; default keeps AppKit's native implementation.
-        guard configuration.readingWidth != nil else {
-            super.scrollRangeToVisible(range)
-            return
-        }
-        // Explicit reveal: native scrollRangeToVisible can't position the container's centered subview.
+        // Explicit reveal: AppKit's native implementation cannot reliably
+        // scroll our managed document view after its height changes, and it
+        // also cannot position the reading column's centered subview.
         // A caret at the document end has no fragment at its location; step back one
         // char there so the last line's fragment is found (else nothing reveals).
         let docLength = (self.string as NSString).length
@@ -364,7 +400,10 @@ extension NativeTextView {
             var frame = revealRect.offsetBy(dx: 0, dy: self.frame.origin.y)
             let visibleTop = cv.bounds.origin.y + insetsTop
             let visibleBottom = cv.bounds.origin.y + cv.bounds.height
-            let margin: CGFloat = 24
+            // Full-width editors move only enough to expose the caret's whole
+            // line. The reading-column presentation retains its small comfort
+            // margin from the historical custom reveal path.
+            let margin: CGFloat = configuration.readingWidth == nil ? 0 : 24
             if frame.minY < visibleTop || frame.maxY > visibleBottom {
                 // The caret's Y is the sum of the fragment heights above it;
                 // while any of those are estimate-only (a table image estimates

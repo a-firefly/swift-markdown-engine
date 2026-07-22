@@ -201,6 +201,7 @@ extension NativeTextViewCoordinator {
         (tv as? NativeTextView)?.refreshPlaceholderVisibility()
         // Raw mode: display IS storage — sync the binding, skip the restyle.
         if configuration.rawSourceMode {
+            let rawEditedRange = tv.textStorage?.editedRange ?? tv.selectedRange()
             guard !tv.hasMarkedText() else { return }
             if tv.string != lastSyncedText {
                 let rawText = tv.string
@@ -217,6 +218,7 @@ extension NativeTextViewCoordinator {
                let scrollView = tv.enclosingScrollView {
                 bottomTextView.recalcOverscroll(for: scrollView, debugTag: "textDidChange")
                 (scrollView as? ClampedScrollView)?.clampToInsets()
+                bottomTextView.revealCaretAfterLineBreakEdit(in: rawEditedRange)
             }
             return
         }
@@ -441,6 +443,7 @@ extension NativeTextViewCoordinator {
                let scrollView = tv.enclosingScrollView {
                 bottomTextView.recalcOverscroll(for: scrollView, debugTag: "textDidChange")
                 (scrollView as? ClampedScrollView)?.clampToInsets()
+                bottomTextView.revealCaretAfterLineBreakEdit(in: editedRange)
             }
         }
         previousActiveTokenIndices = activeTokenIndices
