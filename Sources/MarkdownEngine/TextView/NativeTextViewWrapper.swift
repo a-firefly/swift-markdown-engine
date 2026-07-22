@@ -78,6 +78,10 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
     /// Finder 文件拖放钩子。宿主负责校验和保存文件，并按输入顺序返回
     /// 每个成功项目的完整 Markdown 图片语法；引擎负责命中位置和一次插入。
     public var onDropFiles: (([URL]) -> [String])?
+    /// Called when the built-in rendered-image context menu requests the
+    /// original resource. The value is the image's Markdown destination;
+    /// resolving and presenting it remains the host application's job.
+    public var onOpenImage: ((String) -> Void)?
 
     /// Fires when the user clicks a `[[Name]]` link. The argument is the
     /// resolved opaque identifier (or the display name when no resolver
@@ -86,8 +90,8 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
     /// Fires whenever the caret rect inside an active wiki-link changes,
     /// so embedders can position a follow-the-caret UI.
     public var onCaretRectChange: ((CGRect) -> Void)?
-    /// Build the editor's right-click menu (the engine ships no menu). Receives the default
-    /// NSMenu + the current selection range; return the menu to display (or unchanged).
+    /// Build the editor's right-click menu after engine-owned semantic items are added.
+    /// Receives the menu + current selection range; return it or a replacement.
     public var onBuildContextMenu: ((NSMenu, NSRange) -> NSMenu)?
     /// Fires when the caret enters or leaves a `[[Name]]` or `![[…]]`
     /// token. `nil` means the caret is no longer inside such a token.
@@ -142,6 +146,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         isEditable: Bool = true,
         onPasteImage: ((NSPasteboard) -> String?)? = nil,
         onDropFiles: (([URL]) -> [String])? = nil,
+        onOpenImage: ((String) -> Void)? = nil,
         onLinkClick: ((String) -> Void)? = nil,
         onCaretRectChange: ((CGRect) -> Void)? = nil,
         onBuildContextMenu: ((NSMenu, NSRange) -> NSMenu)? = nil,
@@ -166,6 +171,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         self.isEditable = isEditable
         self.onPasteImage = onPasteImage
         self.onDropFiles = onDropFiles
+        self.onOpenImage = onOpenImage
         self.onLinkClick = onLinkClick
         self.onCaretRectChange = onCaretRectChange
         self.onBuildContextMenu = onBuildContextMenu
@@ -315,6 +321,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         context.coordinator.wikiLinkMetadata = initialState.metadata
         context.coordinator.onCaretRectChange = onCaretRectChange
         context.coordinator.onBuildContextMenu = onBuildContextMenu
+        context.coordinator.onOpenImage = onOpenImage
         context.coordinator.onInlineSelectionChange = onInlineSelectionChange
         context.coordinator.onInlinePreviewKey = onInlinePreviewKey
         context.coordinator.onCodeBlockSelectionChange = onCodeBlockSelectionChange
@@ -621,6 +628,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
 
         context.coordinator.onCaretRectChange = onCaretRectChange
         context.coordinator.onBuildContextMenu = onBuildContextMenu
+        context.coordinator.onOpenImage = onOpenImage
         context.coordinator.onInlineSelectionChange = onInlineSelectionChange
         context.coordinator.onInlinePreviewKey = onInlinePreviewKey
         context.coordinator.onCodeBlockSelectionChange = onCodeBlockSelectionChange

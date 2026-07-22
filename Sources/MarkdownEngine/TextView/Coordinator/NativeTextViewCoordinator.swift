@@ -66,9 +66,10 @@ public final class NativeTextViewCoordinator: NSObject, NSTextViewDelegate {
     var layoutDelegate: MarkdownLayoutManagerDelegate?
     var onLinkClick: ((String) -> Void)?
     var onCaretRectChange: ((CGRect) -> Void)?
-    /// Embedder hook to build the right-click menu (the engine ships none). Gets the
-    /// default menu + current selection range, returns the menu to show.
+    /// Embedder hook to extend or replace the right-click menu after engine items.
     var onBuildContextMenu: ((NSMenu, NSRange) -> NSMenu)?
+    /// Host-owned presentation for an image Markdown destination.
+    var onOpenImage: ((String) -> Void)?
     var onInlineSelectionChange: ((InlineSelectionState?) -> Void)?
     var onInlinePreviewKey: ((InlinePreviewKey) -> Bool)?
     var onCodeBlockSelectionChange: (([CodeBlockSelection]) -> Void)?

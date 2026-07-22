@@ -10,10 +10,24 @@
 import Cocoa
 import SwiftUI
 
+private final class BlockImageMenuContext: NSObject {
+    let sourceRange: NSRange
+    let source: String
+    let destination: String
+    let editLocation: Int
+
+    init(sourceRange: NSRange, source: String, destination: String, editLocation: Int) {
+        self.sourceRange = sourceRange
+        self.source = source
+        self.destination = destination
+        self.editLocation = editLocation
+    }
+}
+
 extension NativeTextViewWrapper.Coordinator {
-    // The engine ships no built-in menu (API-only). It hands the default NSMenu + the
-    // current selection to the embedder's onBuildContextMenu hook, which returns the menu
-    // to show. The didMarkdown* actions below stay so embedders can drive them via the bus.
+    // The engine augments rendered image blocks with their semantic actions, then hands
+    // the resulting NSMenu + current selection to the embedder's onBuildContextMenu hook.
+    // The didMarkdown* actions below stay so embedders can drive them via the bus.
     public func textView(_ textView: NSTextView,
                          menu: NSMenu,
                          for event: NSEvent,
@@ -28,8 +42,135 @@ extension NativeTextViewWrapper.Coordinator {
         }) {
             menu.removeItem(at: fontIndex)
         }
+        if let nativeTextView = textView as? NativeTextView,
+           let imageRange = nativeTextView.blockImageSourceRange(
+               atInsertionIndex: charIndex
+           ),
+           let imageContext = blockImageMenuContext(
+               sourceRange: imageRange,
+               in: textView.string
+           ) {
+            nativeTextView.selectedBlockImageRange = imageRange
+            nativeTextView.setSelectedRange(imageRange)
+            insertBlockImageMenuItems(into: menu, context: imageContext)
+        }
         guard let build = onBuildContextMenu else { return menu }
         return build(menu, textView.selectedRange())
+    }
+
+    private func blockImageMenuContext(
+        sourceRange: NSRange,
+        in text: String
+    ) -> BlockImageMenuContext? {
+        let nsText = text as NSString
+        guard sourceRange.location != NSNotFound,
+              NSMaxRange(sourceRange) <= nsText.length else { return nil }
+        let parsed = parsedDocument(for: text)
+        guard let token = parsed.tokens.first(where: {
+            $0.range == sourceRange
+                && ($0.kind == .imageLink || $0.kind == .imageEmbed)
+        }) else { return nil }
+
+        let destination: String
+        if token.kind == .imageLink,
+           token.markerRanges.count >= 4 {
+            let start = NSMaxRange(token.markerRanges[2])
+            let end = token.markerRanges[3].location
+            guard end >= start else { return nil }
+            destination = nsText.substring(with: NSRange(
+                location: start,
+                length: end - start
+            ))
+        } else {
+            destination = nsText.substring(with: token.contentRange)
+        }
+        return BlockImageMenuContext(
+            sourceRange: sourceRange,
+            source: nsText.substring(with: sourceRange),
+            destination: destination,
+            editLocation: token.contentRange.location
+        )
+    }
+
+    private func insertBlockImageMenuItems(
+        into menu: NSMenu,
+        context: BlockImageMenuContext
+    ) {
+        var items: [NSMenuItem] = []
+        if onOpenImage != nil {
+            items.append(blockImageMenuItem(
+                title: "查看原图",
+                action: #selector(openBlockImage(_:)),
+                context: context
+            ))
+        }
+        if textView?.isEditable == true {
+            items.append(blockImageMenuItem(
+                title: "编辑 Markdown",
+                action: #selector(editBlockImageMarkdown(_:)),
+                context: context
+            ))
+        }
+        items.append(blockImageMenuItem(
+            title: "复制 Markdown",
+            action: #selector(copyBlockImageMarkdown(_:)),
+            context: context
+        ))
+        if textView?.isEditable == true {
+            items.append(blockImageMenuItem(
+                title: "删除图片",
+                action: #selector(deleteBlockImage(_:)),
+                context: context
+            ))
+        }
+
+        let separator = menu.items.isEmpty ? [] : [NSMenuItem.separator()]
+        for item in (items + separator).reversed() {
+            menu.insertItem(item, at: 0)
+        }
+    }
+
+    private func blockImageMenuItem(
+        title: String,
+        action: Selector,
+        context: BlockImageMenuContext
+    ) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        item.target = self
+        item.representedObject = context
+        return item
+    }
+
+    @objc private func openBlockImage(_ sender: NSMenuItem) {
+        guard let context = sender.representedObject as? BlockImageMenuContext else { return }
+        onOpenImage?(context.destination)
+    }
+
+    @objc private func editBlockImageMarkdown(_ sender: NSMenuItem) {
+        guard let textView = textView as? NativeTextView,
+              let context = sender.representedObject as? BlockImageMenuContext else { return }
+        textView.selectedBlockImageRange = nil
+        textView.suppressImageContentAutoSelectionOnce = true
+        textView.setSelectedRange(NSRange(location: context.editLocation, length: 0))
+    }
+
+    @objc private func copyBlockImageMarkdown(_ sender: NSMenuItem) {
+        guard let context = sender.representedObject as? BlockImageMenuContext else { return }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(context.source, forType: .string)
+    }
+
+    @objc private func deleteBlockImage(_ sender: NSMenuItem) {
+        guard let textView = textView as? NativeTextView,
+              let context = sender.representedObject as? BlockImageMenuContext,
+              NSMaxRange(context.sourceRange) <= (textView.string as NSString).length,
+              (textView.string as NSString).substring(with: context.sourceRange) == context.source else {
+            return
+        }
+        textView.selectedBlockImageRange = context.sourceRange
+        textView.setSelectedRange(context.sourceRange)
+        _ = textView.deleteSelectedBlockImageIfNeeded()
     }
 
     /// Returns the smallest bold or boldItalic token that fully contains the selection, or nil when the selection isn't enclosed by emphasis with a bold trait.
