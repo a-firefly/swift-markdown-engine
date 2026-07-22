@@ -489,6 +489,10 @@ extension NativeTextViewCoordinator {
         PerfTrace.checkpoint("selIn")
         defer { PerfTrace.checkpoint("selOut") }
         let selRange = tv.selectedRange()
+        if let nativeTextView = tv as? NativeTextView,
+           nativeTextView.selectedBlockImageRange != selRange {
+            nativeTextView.selectedBlockImageRange = nil
+        }
         let currentEventType = NSApp.currentEvent?.type
         // ONE bridge of the document text — this handler fires on every
         // keystroke (mid-edit) and every caret move, and used to re-copy
@@ -669,7 +673,11 @@ extension NativeTextViewCoordinator {
         }
 
         // Auto-select content when clicking (mouse) into a rendered (previously inactive) latex or image embed
-        if selRange.length == 0,
+        let suppressImageContentSelection = (tv as? NativeTextView)?
+            .suppressImageContentAutoSelectionOnce == true
+        (tv as? NativeTextView)?.suppressImageContentAutoSelectionOnce = false
+        if !suppressImageContentSelection,
+           selRange.length == 0,
            let eventType = currentEventType,
            eventType == .leftMouseUp || eventType == .leftMouseDown {
             let newlyActive = activeTokenIndices.subtracting(previousActiveTokenIndices)
@@ -943,6 +951,10 @@ extension NativeTextViewCoordinator {
     public func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
         // Raw mode: default key handling (no ⇧⇥ outdent, no preview routing).
         if configuration.rawSourceMode { return false }
+        if let nativeTextView = textView as? NativeTextView,
+           nativeTextView.handleBlockImageCommand(commandSelector) {
+            return true
+        }
         if commandSelector == #selector(NSResponder.deleteBackward(_:))
             || commandSelector == #selector(NSResponder.deleteForward(_:)) {
             let text = textView.string as NSString

@@ -17,6 +17,10 @@ extension NSAttributedString.Key {
     static let latexBounds = NSAttributedString.Key("LatexImageBounds")
     static let latexIsBlock = NSAttributedString.Key("LatexIsBlock")
     static let latexBlockOffsetY = NSAttributedString.Key("LatexBlockOffsetY")
+    /// NSValue(range:) — rendered image block's complete Markdown source range.
+    /// Kept across collapsed and source-visible modes for hit testing and
+    /// atomic keyboard interaction.
+    static let blockImageSourceRange = NSAttributedString.Key("BlockImageSourceRange")
     static let thematicBreak = NSAttributedString.Key("ThematicBreak")
     /// Int nesting level (1-based) of a blockquote line; the fragment
     /// paints that many vertical bars in the left gutter.

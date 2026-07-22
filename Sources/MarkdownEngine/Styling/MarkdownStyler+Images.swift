@@ -103,7 +103,12 @@ extension MarkdownStyler {
                     ]))
                 }
             }
-            if !rendered {
+            if rendered {
+                // 绘制锚点会随折叠/展开模式变化；交互始终绑定完整图片 token。
+                attrs.append((token.range, [
+                    .blockImageSourceRange: NSValue(range: token.range)
+                ]))
+            } else {
                 appendSecondaryMarkers(for: token, to: &attrs, theme: ctx.configuration.theme)
             }
         }
@@ -183,7 +188,11 @@ extension MarkdownStyler {
                         attrs: &attrs
                     )
                 }
-                if !rendered {
+                if rendered {
+                    attrs.append((token.range, [
+                        .blockImageSourceRange: NSValue(range: token.range)
+                    ]))
+                } else {
                     appendSecondaryMarkers(for: token, to: &attrs, theme: ctx.configuration.theme)
                 }
             } else {

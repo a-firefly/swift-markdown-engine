@@ -55,6 +55,17 @@ final class NativeTextView: NSTextView {
     var baseFont: NSFont = NSFont.systemFont(ofSize: NSFont.systemFontSize)
     /// Latest AST-projected interaction map, maintained alongside scoped restyles.
     var presentationInteractionRegions: [InteractionRegion] = []
+    /// A rendered image selected as one atomic block. While this matches the
+    /// NSTextView selection, the coordinator keeps the image source collapsed.
+    var selectedBlockImageRange: NSRange? {
+        didSet {
+            guard oldValue != selectedBlockImageRange else { return }
+            (delegate as? NativeTextViewCoordinator)?.activeTokenMemo = nil
+        }
+    }
+    /// Double-click explicitly enters source editing and must bypass the
+    /// legacy image-embed behavior that auto-selects its content once.
+    var suppressImageContentAutoSelectionOnce = false
 
     // MARK: Caret-workaround state
     var caretIndicatorObservation: NSKeyValueObservation?

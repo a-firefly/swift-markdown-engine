@@ -286,8 +286,19 @@ extension NativeTextViewCoordinator {
            memo.selection == selection, memo.suppressed == suppressed {
             return memo.result
         }
-        let result = MarkdownDetection.computeActiveTokenIndices(
+        var result = MarkdownDetection.computeActiveTokenIndices(
             selectionRange: selection, tokens: parsed.tokens, in: text, suppressed: suppressed)
+        if let selectedImage = (textView as? NativeTextView)?.selectedBlockImageRange,
+           selection == selectedImage {
+            // A single-click selection is a rendered-block selection, not a
+            // request to reveal Markdown source. Double-click clears this state.
+            result = Set(result.filter { index in
+                guard parsed.tokens.indices.contains(index) else { return true }
+                let token = parsed.tokens[index]
+                return token.range != selectedImage
+                    || (token.kind != .imageEmbed && token.kind != .imageLink)
+            })
+        }
         activeTokenMemo = (parsed.version, selection, suppressed, result)
         return result
     }
