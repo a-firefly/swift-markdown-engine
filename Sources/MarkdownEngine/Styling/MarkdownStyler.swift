@@ -234,7 +234,15 @@ extension MarkdownStyler {
         guard let paraRange = token.standaloneParagraphRange(in: ctx.nsText) else { return false }
 
         let para = NSMutableParagraphStyle()
-        let baseLineHeight = layoutBridgeDefaultLineHeight(for: ctx.baseFont, using: ctx.layoutBridge)
+        // 图片源码行必须复用正文的最终行高。只取字体自然行高会覆盖 mdnote
+        // 的固定 27pt 行框，但文字仍携带按 27pt 计算的 baselineOffset，
+        // 最终导致插入光标与文字在垂直方向错位。
+        let naturalLineHeight = layoutBridgeDefaultLineHeight(
+            for: ctx.baseFont,
+            using: ctx.layoutBridge
+        )
+        let baseLineHeight = ctx.configuration.paragraph.lineHeight
+            ?? ceil(naturalLineHeight) + ctx.configuration.paragraph.lineHeightExtraSpacing
         para.paragraphSpacingBefore = max(para.paragraphSpacingBefore, paragraphSpacingBefore)
         para.alignment = alignment
 

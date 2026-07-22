@@ -122,6 +122,8 @@ extension NativeTextViewCoordinator {
         }
         textView.textStorage?.endEditing()
 
+        (textView as? NativeTextView)?.refreshBlockImageViewportOverscan()
+
         textView.typingAttributes = TextStylingService.makeBaseTypingAttributes(
             font: baseFont,
             paragraphStyle: paragraph,
@@ -176,6 +178,7 @@ extension NativeTextViewCoordinator {
             precomputedBlocks: blocks,
             configuration: configuration
         )
+        (textView as? NativeTextView)?.refreshBlockImageViewportOverscan()
         // Reconcile wide-table overlays after layout settles.
         if let nativeTextView = textView as? NativeTextView {
             DispatchQueue.main.async { [weak nativeTextView] in

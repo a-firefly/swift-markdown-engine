@@ -76,6 +76,84 @@ struct MdnotePresentationTests {
         #expect(heading.width == indicator.width)
     }
 
+    @MainActor
+    @Test("visible image source keeps the font-sized caret policy")
+    func visibleImageSourceUsesFontSizedCaret() {
+        let textView = NativeTextView(frame: .zero)
+        textView.string = "![image](attachment.png)"
+        textView.setSelectedRange(NSRange(location: 4, length: 0))
+        let fullRange = NSRange(location: 0, length: (textView.string as NSString).length)
+        textView.textStorage?.addAttribute(.latexIsBlock, value: true, range: fullRange)
+        textView.textStorage?.addAttribute(.latexBlockOffsetY, value: CGFloat(35), range: fullRange)
+
+        #expect(!textView.caretUsesCollapsedBlockImageLayout())
+
+        textView.textStorage?.removeAttribute(.latexBlockOffsetY, range: fullRange)
+        #expect(textView.caretUsesCollapsedBlockImageLayout())
+    }
+
+    @Test("visible image source preserves mdnote body line geometry")
+    func visibleImageSourceUsesBodyLineHeight() throws {
+        let source = "![image](attachments/example.png)"
+        let tokens = MarkdownTokenizer.parseTokensViaAST(in: source)
+        let imageIndex = try #require(tokens.firstIndex { $0.kind == .imageLink })
+        let services = MarkdownEditorServices(images: FixedImageProvider())
+        let configuration = MdnoteStyleSheet.default.editorConfiguration(
+            services: services
+        )
+        let attributes = MarkdownStyler.styleAttributes(
+            text: source,
+            fontName: fontName,
+            fontSize: MdnoteStyleSheet.default.metrics.bodyFontSize,
+            caretLocation: 4,
+            activeTokenIndices: [imageIndex],
+            precomputedTokens: tokens,
+            configuration: configuration
+        )
+        let paragraph = try #require(effectiveParagraph(in: attributes, at: 4))
+        let blockOffset = try #require(attributes.compactMap { range, values -> CGFloat? in
+            guard NSLocationInRange(4, range) else { return nil }
+            return values[.latexBlockOffsetY] as? CGFloat
+        }.last)
+
+        #expect(paragraph.minimumLineHeight == 27)
+        #expect(paragraph.maximumLineHeight == 27)
+        #expect(blockOffset == 27 + configuration.imageEmbed.imageGap)
+    }
+
+    @MainActor
+    @Test("visible block image height expands the layout viewport upward")
+    func blockImageViewportOverscan() {
+        let viewport = CGRect(x: 0, y: 500, width: 640, height: 400)
+        let expanded = BlockImageViewportGeometry.expandedViewport(
+            viewport,
+            overscan: 635
+        )
+
+        #expect(expanded == CGRect(x: 0, y: -135, width: 640, height: 1_035))
+
+        let textView = NativeTextView(frame: .zero)
+        textView.string = "![image](attachment.png)"
+        let fullRange = NSRange(location: 0, length: (textView.string as NSString).length)
+        textView.textStorage?.addAttribute(
+            .latexBounds,
+            value: NSValue(rect: CGRect(x: 0, y: 0, width: 640, height: 600)),
+            range: fullRange
+        )
+        textView.textStorage?.addAttribute(
+            .latexBlockOffsetY,
+            value: CGFloat(35),
+            range: fullRange
+        )
+
+        textView.refreshBlockImageViewportOverscan()
+        #expect(textView.blockImageViewportOverscan == 635)
+
+        textView.textStorage?.removeAttribute(.latexBlockOffsetY, range: fullRange)
+        textView.refreshBlockImageViewportOverscan()
+        #expect(textView.blockImageViewportOverscan == 0)
+    }
+
     @Test("theme colors flow through presentation without changing the source")
     func themeColorsAndSourceFidelity() throws {
         let headingColor = NSColor.systemPurple
@@ -888,4 +966,12 @@ struct MdnotePresentationTests {
             return kern
         }
     }
+}
+
+private struct FixedImageProvider: EmbeddedImageProvider, @unchecked Sendable {
+    func image(for reference: EmbeddedImageRequest) -> NSImage? {
+        NSImage(size: NSSize(width: 640, height: 400))
+    }
+
+    func fingerprint() -> AnyHashable { 1 }
 }

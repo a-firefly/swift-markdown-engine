@@ -85,7 +85,7 @@ extension NativeTextView {
         guard configuration.caret.heightPolicy == .fontSize,
               !isApplyingCaretShift,
               selectedRange().length == 0,
-              !caretUsesBlockImageLayout(),
+              !caretUsesCollapsedBlockImageLayout(),
               let font = effectiveCaretFont() else { return }
 
         for indicator in subviews where type(of: indicator) == NSTextInsertionIndicator.self && !indicator.isHidden {
@@ -156,15 +156,20 @@ extension NativeTextView {
         return paragraphFont ?? baseFont
     }
 
-    private func caretUsesBlockImageLayout() -> Bool {
+    /// 折叠源码图片的光标由图片块策略隐藏；源码可见图片仍应使用正文的
+    /// 字体高度光标，才能与固定行高中的 Markdown 文本垂直居中。
+    func caretUsesCollapsedBlockImageLayout() -> Bool {
         guard let storage = textStorage, storage.length > 0 else { return false }
         let location = min(selectedRange().location, storage.length - 1)
         let paragraph = (storage.string as NSString).paragraphRange(
             for: NSRange(location: location, length: 0)
         )
         var usesBlockImage = false
-        storage.enumerateAttribute(.latexIsBlock, in: paragraph, options: []) { value, _, stop in
-            guard value as? Bool == true else { return }
+        storage.enumerateAttribute(.latexIsBlock, in: paragraph, options: []) { value, range, stop in
+            guard value as? Bool == true,
+                  storage.attribute(.latexBlockOffsetY, at: range.location, effectiveRange: nil) == nil else {
+                return
+            }
             usesBlockImage = true
             stop.pointee = true
         }

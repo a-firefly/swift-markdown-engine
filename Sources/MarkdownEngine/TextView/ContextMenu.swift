@@ -464,13 +464,37 @@ extension NativeTextViewWrapper.Coordinator {
 
     @objc func didMarkdownImage(_ sender: Any?) {
         guard let tv = textView else { return }
+        let notification = sender as? NSNotification
+        if let targetDocumentID = notification?.userInfo?["documentID"] as? String,
+           targetDocumentID != documentId {
+            return
+        }
         let range = tv.selectedRange()
-        let url = (sender as? NSNotification)?.userInfo?["url"] as? String ?? ""
-        let insertion = "![](\(url))"
+        let markdown: String
+        if let requestedMarkdown = notification?.userInfo?["markdown"] as? String,
+           !requestedMarkdown.isEmpty {
+            markdown = requestedMarkdown
+        } else {
+            let url = notification?.userInfo?["url"] as? String ?? ""
+            markdown = "![](\(url))"
+        }
+
+        let nsText = tv.string as NSString
+        let previousIsNewline = range.location == 0
+            || nsText.character(at: range.location - 1) == 0x0A
+        let rangeEnd = NSMaxRange(range)
+        let nextIsNewline = rangeEnd >= nsText.length
+            || nsText.character(at: rangeEnd) == 0x0A
+        let prefix = previousIsNewline ? "" : "\n"
+        let suffix = nextIsNewline ? "" : "\n"
+        let insertion = prefix + markdown + suffix
         if tv.shouldChangeText(in: range, replacementString: insertion) {
+            tv.breakUndoCoalescing()
             tv.replaceCharacters(in: range, with: insertion)
             tv.didChangeText()
             tv.setSelectedRange(NSRange(location: range.location + insertion.count, length: 0))
+            tv.undoManager?.setActionName("Insert Image")
+            tv.breakUndoCoalescing()
             DispatchQueue.main.async { self.text = tv.string }
         }
     }

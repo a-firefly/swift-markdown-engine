@@ -370,6 +370,36 @@ struct FormattingActionTests {
             let note = Notification(name: .init("test"), userInfo: ["url": "img.png"])
             coord.didMarkdownImage(note)
         }
-        #expect(tv.string == "text![](img.png)")
+        #expect(tv.string == "text\n![](img.png)")
+    }
+
+    @Test func imageInsertsCompleteMarkdownForMatchingDocument() {
+        let tv = apply(initialText: "", selection: NSRange(location: 0, length: 0)) { coord in
+            coord.documentId = "note-1"
+            let note = Notification(
+                name: .init("test"),
+                userInfo: [
+                    "documentID": "note-1",
+                    "markdown": "![Alt](attachments/id.png)"
+                ]
+            )
+            coord.didMarkdownImage(note)
+        }
+        #expect(tv.string == "![Alt](attachments/id.png)")
+    }
+
+    @Test func imageIgnoresAnotherDocument() {
+        let tv = apply(initialText: "text", selection: NSRange(location: 4, length: 0)) { coord in
+            coord.documentId = "note-1"
+            let note = Notification(
+                name: .init("test"),
+                userInfo: [
+                    "documentID": "note-2",
+                    "markdown": "![](other.png)"
+                ]
+            )
+            coord.didMarkdownImage(note)
+        }
+        #expect(tv.string == "text")
     }
 }

@@ -26,6 +26,10 @@ final class NativeTextView: NSTextView {
     /// Coalesces wide-table overlay updates to once per runloop (resize fires many per frame).
     var pendingWideTableOverlayUpdate = false
     var suppressAutoRevealOnce: Bool = false
+    /// 源码可见图片绘制在源码行下方；视口需向上多保留这段距离，
+    /// 否则源码行滚出屏幕后 TextKit 会回收仍承载可见图片的布局片段。
+    var blockImageViewportOverscan: CGFloat = 0
+    var viewportLayoutDelegateProxy: MarkdownViewportLayoutDelegate?
     // Set by clickedOnLink during a mouseDown: did the delegate fire (so
     // mouseDown can re-dispatch a click AppKit dropped), and did it navigate
     // (so the pre-click caret is restored — a link click isn't caret placement).

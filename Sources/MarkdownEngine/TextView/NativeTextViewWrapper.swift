@@ -295,6 +295,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         textView.frame = NSRect(x: 0, y: 0, width: initialWidth, height: textView.frame.height)
         container.addSubview(textView)
         scrollView.documentView = container
+        textView.installMarkdownViewportLayoutDelegate()
         // Force full-document layout at init so paragraph heights are known
         // upfront; otherwise TextKit 2 viewport layout causes scroll drift.
         textLayoutManager.ensureLayout(for: textLayoutManager.documentRange)
