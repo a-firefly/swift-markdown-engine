@@ -77,10 +77,14 @@ extension NativeTextView {
     /// Insert pasted content as its own coalescing-fenced undo step: the paste
     /// enters via `insertText` (the typing path), so without fences before and
     /// after, the next edit coalesces into it and one Cmd+Z reverts both.
-    private func insertPasted(_ text: String, replacementRange: NSRange) {
+    private func insertPasted(
+        _ text: String,
+        replacementRange: NSRange,
+        actionName: String = "Paste"
+    ) {
         breakUndoCoalescing()
         insertText(text, replacementRange: replacementRange)
-        undoManager?.setActionName("Paste")
+        undoManager?.setActionName(actionName)
         breakUndoCoalescing()
     }
 
@@ -125,7 +129,24 @@ extension NativeTextView {
     }
 
     private func insertBlockEmbed(_ embed: String) {
-        let sel = selectedRange()
+        insertBlockEmbeds(
+            [embed],
+            replacementRange: selectedRange(),
+            actionName: "Paste"
+        )
+    }
+
+    /// 将一批图片语法作为独立块一次写入，使 Finder 多文件拖放保持顺序，
+    /// 并且整个批次只占用一个撤销事务。
+    func insertBlockEmbeds(
+        _ embeds: [String],
+        replacementRange: NSRange,
+        actionName: String
+    ) {
+        let nonEmptyEmbeds = embeds.filter { !$0.isEmpty }
+        guard !nonEmptyEmbeds.isEmpty else { return }
+
+        let sel = replacementRange
         let nsText = string as NSString
         var prefix = ""
         var suffix = ""
@@ -136,7 +157,52 @@ extension NativeTextView {
         if afterLocation < nsText.length, nsText.character(at: afterLocation) != 0x0A {
             suffix = "\n"
         }
-        insertPasted(prefix + embed + suffix, replacementRange: sel)
+        let block = nonEmptyEmbeds.joined(separator: "\n")
+        insertPasted(
+            prefix + block + suffix,
+            replacementRange: sel,
+            actionName: actionName
+        )
+    }
+
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        guard isEditable,
+              onDropFiles != nil,
+              !PasteboardImageReader.fileURLs(from: sender.draggingPasteboard).isEmpty else {
+            return super.draggingEntered(sender)
+        }
+        return .copy
+    }
+
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        guard isEditable,
+              onDropFiles != nil,
+              !PasteboardImageReader.fileURLs(from: sender.draggingPasteboard).isEmpty else {
+            return super.draggingUpdated(sender)
+        }
+        return .copy
+    }
+
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        let fileURLs = PasteboardImageReader.fileURLs(from: sender.draggingPasteboard)
+        guard isEditable, !fileURLs.isEmpty, let onDropFiles else {
+            return super.performDragOperation(sender)
+        }
+
+        let dropPoint = convert(sender.draggingLocation, from: nil)
+        let location = min(
+            characterIndexForInsertion(at: dropPoint),
+            (string as NSString).length
+        )
+        let markdowns = onDropFiles(fileURLs)
+        insertBlockEmbeds(
+            markdowns,
+            replacementRange: NSRange(location: location, length: 0),
+            actionName: "Drop Images"
+        )
+        // 宿主已接管文件拖放；即使全部文件校验失败，也不能退回到
+        // NSTextView 的默认路径文本插入，错误说明由宿主统一展示。
+        return true
     }
 
     /// Reads the textual content of a pasted markdown/text file URL — the

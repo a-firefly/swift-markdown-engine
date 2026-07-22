@@ -23,20 +23,29 @@ public enum PasteboardImageReader {
         imageFileURL(from: pasteboard) != nil || imageData(from: pasteboard) != nil
     }
 
-    /// First file URL on the pasteboard whose extension maps to an image
-    /// `UTType`, or `nil` if no such URL is present.
-    public static func imageFileURL(from pasteboard: NSPasteboard) -> URL? {
+    /// Pasteboard 中的全部文件 URL，保持 Finder 提供的项目顺序。
+    public static func fileURLs(from pasteboard: NSPasteboard) -> [URL] {
         let options: [NSPasteboard.ReadingOptionKey: Any] = [
             .urlReadingFileURLsOnly: true
         ]
-        guard let objects = pasteboard.readObjects(forClasses: [NSURL.self], options: options) as? [URL] else {
-            return nil
-        }
+        return pasteboard.readObjects(
+            forClasses: [NSURL.self],
+            options: options
+        ) as? [URL] ?? []
+    }
 
-        return objects.first(where: { url in
+    /// Pasteboard 中扩展名可映射为系统图片类型的文件 URL。
+    public static func imageFileURLs(from pasteboard: NSPasteboard) -> [URL] {
+        fileURLs(from: pasteboard).filter { url in
             guard let type = UTType(filenameExtension: url.pathExtension) else { return false }
             return type.conforms(to: .image)
-        })
+        }
+    }
+
+    /// First file URL on the pasteboard whose extension maps to an image
+    /// `UTType`, or `nil` if no such URL is present.
+    public static func imageFileURL(from pasteboard: NSPasteboard) -> URL? {
+        imageFileURLs(from: pasteboard).first
     }
 
     /// PNG-encoded image data extracted from the pasteboard, or `nil` when

@@ -50,6 +50,7 @@ final class NativeTextView: NSTextView {
 
     // MARK: Editor wiring
     var onPasteImage: ((NSPasteboard) -> String?)?
+    var onDropFiles: (([URL]) -> [String])?
     weak var layoutBridge: LayoutBridge?
     var baseFont: NSFont = NSFont.systemFont(ofSize: NSFont.systemFontSize)
     /// Latest AST-projected interaction map, maintained alongside scoped restyles.
