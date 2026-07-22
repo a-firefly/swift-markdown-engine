@@ -10,10 +10,6 @@ import CoreGraphics
 
 /// Parsed `![[name|optional-id|optional-width]]` reference.
 public struct ImageEmbedReference: Sendable {
-    private static let markdownRegex = try! NSRegularExpression(
-        pattern: "!\\[\\[([^\\]\\r\\n]*)\\]\\]"
-    )
-
     public let name: String
     public let nodeID: UUID?
     public let requestedWidth: CGFloat?
@@ -50,24 +46,6 @@ public struct ImageEmbedReference: Sendable {
     public static func parse(markdown: String) -> ImageEmbedReference? {
         guard markdown.hasPrefix("![["), markdown.hasSuffix("]]") else { return nil }
         return ImageEmbedReference(content: String(markdown.dropFirst(3).dropLast(2)))
-    }
-
-    public static func replacingEmbeds(
-        in text: String,
-        transform: (ImageEmbedReference) -> String
-    ) -> String {
-        let nsText = text as NSString
-        let fullRange = NSRange(location: 0, length: nsText.length)
-        let mutable = NSMutableString(string: text)
-        let matches = markdownRegex.matches(in: text, range: fullRange).reversed()
-
-        for match in matches {
-            let rawContent = nsText.substring(with: match.range(at: 1))
-            guard let reference = ImageEmbedReference(content: rawContent) else { continue }
-            mutable.replaceCharacters(in: match.range, with: transform(reference))
-        }
-
-        return mutable as String
     }
 
     public var markdown: String {

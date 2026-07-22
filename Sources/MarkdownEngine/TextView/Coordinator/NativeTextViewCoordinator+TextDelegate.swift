@@ -99,6 +99,37 @@ extension NativeTextViewCoordinator {
             : nil
     }
 
+    /// AST-backed bullet syntax membership used to invalidate Presentation
+    /// when the caret enters or leaves an unordered-list marker. Task items
+    /// are handled separately because their complete checkbox prefix has a
+    /// different reveal region.
+    private func semanticBulletSyntaxRange(
+        at location: Int,
+        in text: NSString,
+        parsed: ParsedDocument
+    ) -> NSRange? {
+        guard let item = semanticListItem(at: location, in: text, parsed: parsed),
+              !item.ordered,
+              TaskListSemantics.resolve(
+                item: item,
+                in: text,
+                style: configuration.lists.taskList
+              ) == nil else { return nil }
+
+        var prefixEnd = NSMaxRange(item.marker)
+        let lineEnd = NSMaxRange(item.range)
+        while prefixEnd < lineEnd {
+            let character = text.character(at: prefixEnd)
+            guard character == 0x20 || character == 0x09 else { break }
+            prefixEnd += 1
+        }
+        let syntaxRange = NSRange(
+            location: item.marker.location,
+            length: prefixEnd - item.marker.location
+        )
+        return NSLocationInRange(location, syntaxRange) ? syntaxRange : nil
+    }
+
     func armTSMBlockExitSuppression(
         location: Int,
         removedPrefix: String,
@@ -584,9 +615,13 @@ extension NativeTextViewCoordinator {
             || prevHRLine?.length != currentHRLine?.length
         // Bullet markers: caret in/out of `- ` syntax flips glyph ↔ raw.
         let prevBulletSyntax = previousCaretLocation.flatMap {
-            MarkdownStyler.bulletSyntaxRange(at: $0, in: docText)
+            semanticBulletSyntaxRange(at: $0, in: nsText, parsed: parsed)
         }
-        let currentBulletSyntax = MarkdownStyler.bulletSyntaxRange(at: selLoc, in: docText)
+        let currentBulletSyntax = semanticBulletSyntaxRange(
+            at: selLoc,
+            in: nsText,
+            parsed: parsed
+        )
         let bulletSyntaxChanged = prevBulletSyntax?.location != currentBulletSyntax?.location
             || prevBulletSyntax?.length != currentBulletSyntax?.length
         // Mid-drag restyle is suppressed (revealing markers shifts the layout → drag hit-test lands short, dropping trailing chars) and replayed on release.

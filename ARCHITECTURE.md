@@ -117,10 +117,10 @@ pipeline got wrong, e.g. the shrinking bold in `# **n*o*des**`.)
 facade: it builds the `StylingContext`, runs the AST styler for all text
 styling, then appends the passes that still render **NSImages** and therefore
 still consume tokens — block / inline LaTeX (`+Latex`), image embeds and image
-links (`+Images`), and rendered tables (`+Tables`). `MarkdownStyler+TaskCheckboxes`
-and `+BulletMarkers` no longer style (the AST styler does); they keep only the
-caret / selection range helpers (`taskSyntaxRange`, `bulletSyntaxRange`,
-`hrLineRange`) the text-view delegate uses.
+links (`+Images`), and rendered tables (`+Tables`). Task checkboxes, bullet
+markers and thematic breaks are AST-driven. The text-view coordinator derives
+their caret reveal ranges from the current `ParsedDocument` and exact
+`DocumentAST` nodes; it does not run a second list-marker regex.
 
 If the coordinator passes `scopedRanges`, only the intersecting blocks are
 re-styled — the optimization that keeps per-keystroke restyling cheap.
