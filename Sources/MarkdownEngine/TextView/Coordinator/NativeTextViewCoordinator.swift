@@ -63,6 +63,10 @@ public final class NativeTextViewCoordinator: NSObject, NSTextViewDelegate {
     /// Coalesces the viewport/layout tail of consecutive loading → ready
     /// notifications. The queued pass always reads the latest styled state.
     var isImageLayoutRefreshScheduled = false
+    /// Requests owned by the current document's visible/prefetch range.
+    /// Only these requests may be cancelled during scrolling or switching.
+    var activeImageRequests: [String: EmbeddedImageRequest] = [:]
+    var imageViewportUpdateWorkItem: DispatchWorkItem?
     weak var textView: NSTextView?
     /// Owns the scroll-away header (build, content refresh, collapse/expand,
     /// teardown). Created on first reconcile with a non-nil header.
@@ -473,6 +477,8 @@ public final class NativeTextViewCoordinator: NSObject, NSTextViewDelegate {
     //   - +WritingTools    — macOS 15+ Writing Tools session
 
     deinit {
+        imageViewportUpdateWorkItem?.cancel()
+        cancelActiveImageRequests()
         NotificationCenter.default.removeObserver(self)
         busObservers.forEach(NotificationCenter.default.removeObserver(_:))
     }

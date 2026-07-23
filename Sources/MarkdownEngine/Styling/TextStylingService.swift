@@ -79,6 +79,7 @@ struct TextStylingService {
         precomputedTokens: [MarkdownToken]? = nil,
         classified: MarkdownStyler.ClassifiedStyleTokens? = nil,
         precomputedBlocks: [Block]? = nil,
+        imageLoadRange: NSRange? = nil,
         configuration: MarkdownEditorConfiguration = .default
     ) {
         let paragraphs = normalize(paragraphCandidates)
@@ -114,6 +115,7 @@ struct TextStylingService {
             classified: classified,
             precomputedBlocks: precomputedBlocks,
             scopedRanges: paragraphs,
+            imageLoadRange: imageLoadRange,
             configuration: configuration,
             presentationHandler: { resolvedPresentation = $0 }
         )

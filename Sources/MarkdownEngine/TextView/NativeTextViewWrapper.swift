@@ -393,7 +393,9 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
             scrollView.clampToInsets()
             context.coordinator.refreshActiveLinkCaretRect()
             context.coordinator.updateCodeBlockSelection(textView: textView)
+            context.coordinator.scheduleImageViewportUpdate(in: textView)
         }
+        context.coordinator.scheduleImageViewportUpdate(in: textView)
         reconcileHeader(textView: textView, context: context)
         return scrollView
     }
@@ -407,6 +409,9 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         reconcileHeader(textView: textView, context: context)
 
         let isNodeSwitch = context.coordinator.documentId != documentId
+        if isNodeSwitch {
+            context.coordinator.cancelActiveImageRequests()
+        }
 
         // Drop remembered offsets for documents no longer retained (always keep
         // the current one). Only rebuilds the dict when something must go.
@@ -637,6 +642,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         textView.refreshPlaceholderVisibility()
         DispatchQueue.main.async {
             context.coordinator.updateCodeBlockSelection(textView: textView)
+            context.coordinator.scheduleImageViewportUpdate(in: textView)
         }
 
         context.coordinator.onCaretRectChange = onCaretRectChange
@@ -670,6 +676,14 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         coordinator.userPrefersAutomaticSpellingCorrection = configuration.spellChecking.automaticSpellingCorrection
         coordinator.onSpellCheckingPolicyChanged = onSpellCheckingPolicyChanged
         return coordinator
+    }
+
+    public static func dismantleNSView(
+        _ nsView: NSScrollView,
+        coordinator: Coordinator
+    ) {
+        coordinator.imageViewportUpdateWorkItem?.cancel()
+        coordinator.cancelActiveImageRequests()
     }
 }
 // MARK: - Scrolling header view

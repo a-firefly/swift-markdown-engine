@@ -53,8 +53,23 @@ extension MarkdownStyler {
         /// Pre-classified per-kind token arrays; nil for direct callers (tests),
         /// which fall back to classifying `tokens` on demand.
         var classified: ClassifiedStyleTokens? = nil
+        /// nil preserves the standalone styler API's eager-loading behavior.
+        /// The live editor passes an empty range and owns visible-area requests
+        /// through its coordinator so scrolling can cancel stale work.
+        var imageLoadRange: NSRange? = nil
 
         var services: MarkdownEditorServices { configuration.services }
+
+        func shouldRequestImage(in range: NSRange) -> Bool {
+            guard let imageLoadRange else { return true }
+            guard
+                imageLoadRange.location != NSNotFound,
+                imageLoadRange.length > 0
+            else {
+                return false
+            }
+            return NSIntersectionRange(range, imageLoadRange).length > 0
+        }
 
         // Per-kind indexed arrays: the cached classification, or a one-off
         // classification of `tokens` when a direct caller passed none.
@@ -129,6 +144,7 @@ enum MarkdownStyler {
         classified: ClassifiedStyleTokens? = nil,
         precomputedBlocks: [Block]? = nil,
         scopedRanges: [NSRange]? = nil,
+        imageLoadRange: NSRange? = nil,
         configuration: MarkdownEditorConfiguration = .default,
         presentationHandler: ((MarkdownPresentation) -> Void)? = nil
     ) -> [StyledRange] {
@@ -162,7 +178,8 @@ enum MarkdownStyler {
             configuration: configuration,
             wikiLinkIDProvider: wikiLinkIDProvider,
             scopeBounds: scopeBounds,
-            classified: classified
+            classified: classified,
+            imageLoadRange: imageLoadRange
         )
 
         var result: [StyledRange] = []

@@ -104,6 +104,7 @@ extension NativeTextViewCoordinator {
                 wikiLinkIDProvider: { [weak self] range in self?.wikiLinkID(for: range) },
                 precomputedTokens: tokens,
                 classified: parsed.classified,
+                imageLoadRange: NSRange(location: NSNotFound, length: 0),
                 configuration: configuration,
                 presentationHandler: { resolvedPresentation = $0 }
             )
@@ -176,6 +177,7 @@ extension NativeTextViewCoordinator {
             precomputedTokens: tokens,
             classified: classified,
             precomputedBlocks: blocks,
+            imageLoadRange: NSRange(location: NSNotFound, length: 0),
             configuration: configuration
         )
         (textView as? NativeTextView)?.refreshBlockImageViewportOverscan()

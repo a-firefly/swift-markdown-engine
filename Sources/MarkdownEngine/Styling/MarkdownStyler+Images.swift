@@ -57,7 +57,9 @@ extension MarkdownStyler {
                 image = resolved
                 loadDestination = nil
             case .idle:
-                ctx.services.images.request(request, priority: .normal)
+                if ctx.shouldRequestImage(in: token.range) {
+                    ctx.services.images.request(request, priority: .normal)
+                }
                 image = imagePlaceholder(
                     symbol: "↻",
                     message: "正在加载网络图片…",
@@ -263,7 +265,11 @@ extension MarkdownStyler {
                 continue
             }
 
-            if let image = EmbeddedImageCache.shared.image(for: reference, services: ctx.services) {
+            if let image = EmbeddedImageCache.shared.image(
+                for: reference,
+                services: ctx.services,
+                requestIfIdle: ctx.shouldRequestImage(in: token.range)
+            ) {
                 let imageEmbedConfig = ctx.configuration.imageEmbed
                 // Determine max width from text container
                 let maxWidth: CGFloat = {

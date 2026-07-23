@@ -42,6 +42,28 @@ struct AsyncImageProviderTests {
         #expect(provider.requestedNames == [destination])
     }
 
+    @Test("Live editor styling can defer requests to viewport reconciliation")
+    func liveStylingDefersImageRequest() {
+        let provider = RecordingAsyncImageProvider()
+        let destination = "https://img.example.com/deferred.png"
+        let source = "![remote](\(destination))"
+        let configuration = MdnoteStyleSheet.default.editorConfiguration(
+            services: MarkdownEditorServices(images: provider)
+        )
+
+        _ = MarkdownStyler.styleAttributes(
+            text: source,
+            fontName: NSFont.systemFont(ofSize: 15).fontName,
+            fontSize: 15,
+            caretLocation: -1,
+            activeTokenIndices: [],
+            imageLoadRange: NSRange(location: NSNotFound, length: 0),
+            configuration: configuration
+        )
+
+        #expect(provider.requestedNames.isEmpty)
+    }
+
     @Test("失败的空 alt 图片仍渲染可交互占位块")
     func failedEmptyAltImageRendersPlaceholder() throws {
         let destination = "https://img.example.com/missing.png"
@@ -139,6 +161,135 @@ private struct BlockedAsyncImageProvider: EmbeddedImageProvider {
 
     func state(for reference: EmbeddedImageRequest) -> MarkdownImageState {
         .blocked(.insecureTransport)
+    }
+
+    func fingerprint() -> AnyHashable { 0 }
+}
+
+@MainActor
+@Suite("Visible image request lifecycle")
+struct VisibleImageRequestLifecycleTests {
+    @Test("进入预加载区时请求，离开和文档切换时取消")
+    func reconcilesVisibleRequests() throws {
+        let provider = LifecycleImageProvider()
+        let firstURL = "https://example.com/first.png"
+        let secondURL = "https://example.com/second.png"
+        let firstLine = "![first](\(firstURL))"
+        let secondLine = "![second](\(secondURL))"
+        let source = "\(firstLine)\n正文\n\(secondLine)"
+        let configuration = MdnoteStyleSheet.default.editorConfiguration(
+            services: MarkdownEditorServices(images: provider)
+        )
+        let textView = NSTextView()
+        textView.string = source
+        let coordinator = NativeTextViewCoordinator(
+            text: .constant(source),
+            fontName: NSFont.systemFont(ofSize: 15).fontName,
+            fontSize: 15,
+            isWikiLinkActive: .constant(false),
+            onLinkClick: nil,
+            onInlineSelectionChange: nil
+        )
+        coordinator.configuration = configuration
+        coordinator.textView = textView
+
+        coordinator.refreshImageRequests(
+            in: textView,
+            prefetchRange: NSRange(
+                location: 0,
+                length: (firstLine as NSString).length
+            )
+        )
+        #expect(provider.requestedNames == [firstURL])
+        #expect(provider.cancelledNames.isEmpty)
+
+        let secondLocation = (source as NSString).range(
+            of: secondLine
+        ).location
+        coordinator.refreshImageRequests(
+            in: textView,
+            prefetchRange: NSRange(
+                location: secondLocation,
+                length: (secondLine as NSString).length
+            )
+        )
+        #expect(provider.requestedNames == [firstURL, secondURL])
+        #expect(provider.cancelledNames == [firstURL])
+
+        coordinator.cancelActiveImageRequests()
+        #expect(provider.cancelledNames == [firstURL, secondURL])
+        #expect(coordinator.activeImageRequests.isEmpty)
+    }
+
+    @Test("非独占行图片不启动网络请求")
+    func ignoresInlineImage() {
+        let provider = LifecycleImageProvider()
+        let source = "前缀 ![inline](https://example.com/inline.png) 后缀"
+        let configuration = MdnoteStyleSheet.default.editorConfiguration(
+            services: MarkdownEditorServices(images: provider)
+        )
+        let textView = NSTextView()
+        textView.string = source
+        let coordinator = NativeTextViewCoordinator(
+            text: .constant(source),
+            fontName: NSFont.systemFont(ofSize: 15).fontName,
+            fontSize: 15,
+            isWikiLinkActive: .constant(false),
+            onLinkClick: nil,
+            onInlineSelectionChange: nil
+        )
+        coordinator.configuration = configuration
+        coordinator.textView = textView
+
+        coordinator.refreshImageRequests(
+            in: textView,
+            prefetchRange: NSRange(
+                location: 0,
+                length: (source as NSString).length
+            )
+        )
+
+        #expect(provider.requestedNames.isEmpty)
+    }
+}
+
+private final class LifecycleImageProvider: EmbeddedImageProvider, @unchecked Sendable {
+    private let lock = NSLock()
+    private var loadingNames: Set<String> = []
+    private var requests: [String] = []
+    private var cancellations: [String] = []
+
+    var requestedNames: [String] {
+        lock.withLock { requests }
+    }
+
+    var cancelledNames: [String] {
+        lock.withLock { cancellations }
+    }
+
+    func image(for reference: EmbeddedImageRequest) -> NSImage? { nil }
+
+    func state(for reference: EmbeddedImageRequest) -> MarkdownImageState {
+        lock.withLock {
+            loadingNames.contains(reference.name) ? .loading : .idle
+        }
+    }
+
+    func request(
+        _ reference: EmbeddedImageRequest,
+        priority: ImageLoadPriority
+    ) {
+        lock.withLock {
+            loadingNames.insert(reference.name)
+            requests.append(reference.name)
+        }
+    }
+
+    func cancel(_ reference: EmbeddedImageRequest) {
+        lock.withLock {
+            loadingNames.remove(reference.name)
+            cancellations.append(reference.name)
+        }
     }
 
     func fingerprint() -> AnyHashable { 0 }
