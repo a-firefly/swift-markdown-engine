@@ -103,7 +103,9 @@ public protocol EmbeddedImageProvider: Sendable {
 
 public extension EmbeddedImageProvider {
     func state(for reference: EmbeddedImageRequest) -> MarkdownImageState {
-        guard let image = image(for: reference) else { return .idle }
+        guard let image = image(for: reference) else {
+            return .blocked(.unsupportedSource)
+        }
         return .ready(image: image, revision: fingerprint())
     }
 

@@ -41,6 +41,31 @@ struct AsyncImageProviderTests {
 
         #expect(provider.requestedNames == [destination])
     }
+
+    @Test("失败的空 alt 图片仍渲染可交互占位块")
+    func failedEmptyAltImageRendersPlaceholder() throws {
+        let destination = "https://img.example.com/missing.png"
+        let source = "![](\(destination))"
+        let provider = FailedAsyncImageProvider()
+        let configuration = MdnoteStyleSheet.default.editorConfiguration(
+            services: MarkdownEditorServices(images: provider)
+        )
+        let attributes = MarkdownStyler.styleAttributes(
+            text: source,
+            fontName: NSFont.systemFont(ofSize: 15).fontName,
+            fontSize: 15,
+            caretLocation: -1,
+            activeTokenIndices: [],
+            precomputedTokens: MarkdownTokenizer.parseTokensViaAST(in: source),
+            configuration: configuration
+        )
+        let expected = NSRange(location: 0, length: (source as NSString).length)
+        let metadata = try #require(attributes.last { range, values in
+            range == expected && values[.blockImageSourceRange] != nil
+        }?.1[.blockImageSourceRange] as? NSValue)
+
+        #expect(metadata.rangeValue == expected)
+    }
 }
 
 private struct LegacyImageProvider: EmbeddedImageProvider, @unchecked Sendable {
@@ -67,6 +92,19 @@ private final class RecordingAsyncImageProvider: EmbeddedImageProvider, @uncheck
 
     func request(_ reference: EmbeddedImageRequest, priority: ImageLoadPriority) {
         lock.withLock { names.append(reference.name) }
+    }
+
+    func fingerprint() -> AnyHashable { 0 }
+}
+
+private struct FailedAsyncImageProvider: EmbeddedImageProvider {
+    func image(for reference: EmbeddedImageRequest) -> NSImage? { nil }
+
+    func state(for reference: EmbeddedImageRequest) -> MarkdownImageState {
+        .failed(MarkdownImageFailure(
+            code: "notFound",
+            message: "网络图片加载失败"
+        ))
     }
 
     func fingerprint() -> AnyHashable { 0 }

@@ -40,20 +40,6 @@ extension MarkdownStyler {
             let url = ctx.nsText.substring(with: urlRange)
             let isActive = ctx.activeTokenIndices.contains(idx)
 
-            let request = EmbeddedImageRequest(name: url)
-            let image: NSImage
-            switch ctx.services.images.state(for: request) {
-            case .ready(let resolved, _):
-                image = resolved
-            case .idle:
-                ctx.services.images.request(request, priority: .normal)
-                appendSecondaryMarkers(for: token, to: &attrs, theme: ctx.configuration.theme)
-                continue
-            case .loading, .failed, .blocked:
-                appendSecondaryMarkers(for: token, to: &attrs, theme: ctx.configuration.theme)
-                continue
-            }
-
             let imageEmbedConfig = ctx.configuration.imageEmbed
             let maxWidth: CGFloat = {
                 if let tc = ctx.layoutBridge?.firstTextContainer {
@@ -63,6 +49,45 @@ extension MarkdownStyler {
                 return imageEmbedConfig.fallbackMaxWidth
             }()
 
+            let request = EmbeddedImageRequest(name: url)
+            let image: NSImage
+            switch ctx.services.images.state(for: request) {
+            case .ready(let resolved, _):
+                image = resolved
+            case .idle:
+                ctx.services.images.request(request, priority: .normal)
+                image = imagePlaceholder(
+                    symbol: "↻",
+                    message: "正在加载网络图片…",
+                    maxWidth: maxWidth,
+                    theme: ctx.configuration.theme
+                )
+            case .loading:
+                image = imagePlaceholder(
+                    symbol: "↻",
+                    message: "正在加载网络图片…",
+                    maxWidth: maxWidth,
+                    theme: ctx.configuration.theme
+                )
+            case .failed(let failure):
+                image = imagePlaceholder(
+                    symbol: "!",
+                    message: failure.message,
+                    maxWidth: maxWidth,
+                    theme: ctx.configuration.theme
+                )
+            case .blocked(.unsupportedSource):
+                appendSecondaryMarkers(for: token, to: &attrs, theme: ctx.configuration.theme)
+                continue
+            case .blocked(let reason):
+                image = imagePlaceholder(
+                    symbol: "!",
+                    message: blockedImageMessage(reason),
+                    maxWidth: maxWidth,
+                    theme: ctx.configuration.theme
+                )
+            }
+
             let minWidth = imageEmbedConfig.minimumWidth
             let imageSize = image.size
             let targetWidth = min(max(imageSize.width, minWidth), maxWidth)
@@ -71,11 +96,19 @@ extension MarkdownStyler {
             let displayHeight = imageSize.height * scale
             let imageBounds = CGRect(x: 0, y: 0, width: displayWidth, height: displayHeight)
 
-            let rawContent = ctx.nsText.substring(with: token.range)
+            // 空 alt (`![](url)`) 没有可承载折叠锚点的字符，改用 URL
+            // 范围作为视觉锚点，完整 sourceRange 仍保持不变。
+            let renderToken = token.contentRange.length > 0 ? token : MarkdownToken(
+                kind: token.kind,
+                range: token.range,
+                contentRange: urlRange,
+                markerRanges: token.markerRanges
+            )
+            let rawContent = ctx.nsText.substring(with: renderToken.contentRange)
             let rendered: Bool
             if isActive {
                 rendered = appendRenderedStandaloneBlock(
-                    for: token,
+                    for: renderToken,
                     rawContent: rawContent,
                     image: image,
                     imageBounds: imageBounds,
@@ -88,7 +121,7 @@ extension MarkdownStyler {
                 )
             } else {
                 rendered = appendRenderedStandaloneBlock(
-                    for: token,
+                    for: renderToken,
                     rawContent: rawContent,
                     image: image,
                     imageBounds: imageBounds,
@@ -99,7 +132,7 @@ extension MarkdownStyler {
                     ctx: ctx,
                     attrs: &attrs
                 )
-                if rendered {
+                if rendered, token.contentRange.length > 0 {
                     // The standalone helper hides the alt text + the four
                     // markers, but the URL between '(' and ')' is its own
                     // range and stays visible unless we collapse it too.
@@ -121,6 +154,76 @@ extension MarkdownStyler {
             }
         }
         return attrs
+    }
+
+    private static let imagePlaceholderCache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 64
+        return cache
+    }()
+
+    private static func imagePlaceholder(
+        symbol: String,
+        message: String,
+        maxWidth: CGFloat,
+        theme: MarkdownEditorTheme
+    ) -> NSImage {
+        let width = max(220, min(maxWidth, 520))
+        let height: CGFloat = 88
+        let key = "\(symbol)|\(message)|\(Int(width.rounded()))|\(theme.mutedText.description)" as NSString
+        if let cached = imagePlaceholderCache.object(forKey: key) {
+            return cached
+        }
+
+        let size = NSSize(width: width, height: height)
+        let image = NSImage(size: size, flipped: true) { rect in
+            let background = NSColor.quaternaryLabelColor.withAlphaComponent(0.35)
+            let border = NSColor.separatorColor
+            let path = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: 8, yRadius: 8)
+            background.setFill()
+            path.fill()
+            border.setStroke()
+            path.lineWidth = 1
+            path.stroke()
+
+            let symbolAttributes: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 24, weight: .semibold),
+                .foregroundColor: theme.mutedText
+            ]
+            (symbol as NSString).draw(
+                in: NSRect(x: 20, y: 27, width: 28, height: 34),
+                withAttributes: symbolAttributes
+            )
+
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.lineBreakMode = .byTruncatingTail
+            let messageAttributes: [NSAttributedString.Key: Any] = [
+                .font: NSFont.systemFont(ofSize: 14),
+                .foregroundColor: theme.mutedText,
+                .paragraphStyle: paragraph
+            ]
+            (message as NSString).draw(
+                with: NSRect(x: 58, y: 32, width: max(0, rect.width - 78), height: 24),
+                options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
+                attributes: messageAttributes
+            )
+            return true
+        }
+        imagePlaceholderCache.setObject(image, forKey: key)
+        return image
+    }
+
+    private static func blockedImageMessage(_ reason: MarkdownImageBlockReason) -> String {
+        switch reason {
+        case .userConsentRequired:
+            "等待允许加载网络图片"
+        case .automaticLoadingDisabled:
+            "网络图片自动加载已关闭"
+        case .insecureTransport:
+            "HTTP 图片需要确认后加载"
+        case .unsupportedSource:
+            "不支持的图片来源"
+        }
     }
 
     // MARK: Image Embeds ![[Name]]

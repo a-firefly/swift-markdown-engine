@@ -86,8 +86,46 @@ struct BlockImageContextMenuTests {
         #expect(menu.items.map(\.title) == ["复制 Markdown"])
     }
 
+    @Test("远程图片失败菜单支持重试、打开来源与复制地址")
+    func failedRemoteImageMenuActions() throws {
+        let destination = "https://example.com/missing.png"
+        let source = "![remote](\(destination))"
+        let (textView, coordinator, _) = makeEditor(
+            source: source,
+            imageProvider: FailedContextMenuImageProvider()
+        )
+        var openedDestination: String?
+        var retriedDestination: String?
+        coordinator.onOpenImage = { openedDestination = $0 }
+        coordinator.onRetryImage = { retriedDestination = $0 }
+
+        let menu = try #require(coordinator.textView(
+            textView,
+            menu: NSMenu(),
+            for: rightMouseEvent(),
+            at: 3
+        ))
+
+        #expect(menu.items.map(\.title) == [
+            "重试加载",
+            "打开来源",
+            "复制地址",
+            "编辑 Markdown",
+            "复制 Markdown",
+            "删除图片"
+        ])
+        perform(try #require(menu.items.first { $0.title == "重试加载" }))
+        perform(try #require(menu.items.first { $0.title == "打开来源" }))
+        perform(try #require(menu.items.first { $0.title == "复制地址" }))
+
+        #expect(retriedDestination == destination)
+        #expect(openedDestination == destination)
+        #expect(NSPasteboard.general.string(forType: .string) == destination)
+    }
+
     private func makeEditor(
-        source: String = "![photo](attachments/example.png)"
+        source: String = "![photo](attachments/example.png)",
+        imageProvider: any EmbeddedImageProvider = NoOpEmbeddedImageProvider()
     ) -> (NativeTextView, NativeTextViewCoordinator, String) {
         _ = NSApplication.shared
         let textView = NativeTextView(
@@ -96,9 +134,9 @@ struct BlockImageContextMenuTests {
         textView.isEditable = true
         textView.allowsUndo = true
         textView.string = source
-        let imageRange = (source as NSString).range(
-            of: "![photo](attachments/example.png)"
-        )
+        let imageRange = MarkdownTokenizer.parseTokensViaAST(in: source)
+            .first { $0.kind == .imageLink }!
+            .range
         textView.textStorage?.addAttribute(
             .blockImageSourceRange,
             value: NSValue(range: imageRange),
@@ -118,7 +156,9 @@ struct BlockImageContextMenuTests {
             onLinkClick: nil,
             onInlineSelectionChange: nil
         )
-        coordinator.configuration = MdnoteStyleSheet.default.editorConfiguration()
+        coordinator.configuration = MdnoteStyleSheet.default.editorConfiguration(
+            services: MarkdownEditorServices(images: imageProvider)
+        )
         coordinator.textView = textView
         textView.delegate = coordinator
         coordinator.lastSyncedText = source
@@ -145,4 +185,14 @@ struct BlockImageContextMenuTests {
         guard let action = item.action else { return }
         NSApp.sendAction(action, to: item.target, from: item)
     }
+}
+
+private struct FailedContextMenuImageProvider: EmbeddedImageProvider {
+    func image(for reference: EmbeddedImageRequest) -> NSImage? { nil }
+
+    func state(for reference: EmbeddedImageRequest) -> MarkdownImageState {
+        .failed(MarkdownImageFailure(code: "notFound", message: "加载失败"))
+    }
+
+    func fingerprint() -> AnyHashable { 0 }
 }

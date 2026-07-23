@@ -72,6 +72,8 @@ public final class NativeTextViewCoordinator: NSObject, NSTextViewDelegate {
     var onBuildContextMenu: ((NSMenu, NSRange) -> NSMenu)?
     /// Host-owned presentation for an image Markdown destination.
     var onOpenImage: ((String) -> Void)?
+    /// Host-owned retry action for a failed image destination.
+    var onRetryImage: ((String) -> Void)?
     var onInlineSelectionChange: ((InlineSelectionState?) -> Void)?
     var onInlinePreviewKey: ((InlinePreviewKey) -> Bool)?
     var onCodeBlockSelectionChange: (([CodeBlockSelection]) -> Void)?
