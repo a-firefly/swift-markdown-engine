@@ -17,6 +17,7 @@ private final class BlockImageMenuContext: NSObject {
     let editLocation: Int
     let isRemote: Bool
     let canRetry: Bool
+    let canLoad: Bool
 
     init(
         sourceRange: NSRange,
@@ -24,7 +25,8 @@ private final class BlockImageMenuContext: NSObject {
         destination: String,
         editLocation: Int,
         isRemote: Bool,
-        canRetry: Bool
+        canRetry: Bool,
+        canLoad: Bool
     ) {
         self.sourceRange = sourceRange
         self.source = source
@@ -32,6 +34,7 @@ private final class BlockImageMenuContext: NSObject {
         self.editLocation = editLocation
         self.isRemote = isRemote
         self.canRetry = canRetry
+        self.canLoad = canLoad
     }
 }
 
@@ -97,14 +100,19 @@ extension NativeTextViewWrapper.Coordinator {
         }
         let scheme = URL(string: destination)?.scheme?.lowercased()
         let isRemote = scheme == "https" || scheme == "http"
-        let canRetry: Bool
-        if isRemote,
-           case .failed = configuration.services.images.state(
-               for: EmbeddedImageRequest(name: destination)
-           ) {
-            canRetry = true
-        } else {
-            canRetry = false
+        var canRetry = false
+        var canLoad = false
+        if isRemote {
+            switch configuration.services.images.state(
+                for: EmbeddedImageRequest(name: destination)
+            ) {
+            case .failed:
+                canRetry = true
+            case .blocked(.automaticLoadingDisabled), .blocked(.insecureTransport):
+                canLoad = true
+            case .idle, .loading, .ready, .blocked:
+                break
+            }
         }
         return BlockImageMenuContext(
             sourceRange: sourceRange,
@@ -112,7 +120,8 @@ extension NativeTextViewWrapper.Coordinator {
             destination: destination,
             editLocation: token.contentRange.location,
             isRemote: isRemote,
-            canRetry: canRetry
+            canRetry: canRetry,
+            canLoad: canLoad
         )
     }
 
@@ -121,6 +130,13 @@ extension NativeTextViewWrapper.Coordinator {
         context: BlockImageMenuContext
     ) {
         var items: [NSMenuItem] = []
+        if context.canLoad, onLoadImage != nil {
+            items.append(blockImageMenuItem(
+                title: "加载此图片",
+                action: #selector(loadBlockImage(_:)),
+                context: context
+            ))
+        }
         if context.canRetry, onRetryImage != nil {
             items.append(blockImageMenuItem(
                 title: "重试加载",
@@ -187,6 +203,11 @@ extension NativeTextViewWrapper.Coordinator {
     @objc private func retryBlockImage(_ sender: NSMenuItem) {
         guard let context = sender.representedObject as? BlockImageMenuContext else { return }
         onRetryImage?(context.destination)
+    }
+
+    @objc private func loadBlockImage(_ sender: NSMenuItem) {
+        guard let context = sender.representedObject as? BlockImageMenuContext else { return }
+        onLoadImage?(context.destination)
     }
 
     @objc private func copyBlockImageAddress(_ sender: NSMenuItem) {

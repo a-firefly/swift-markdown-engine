@@ -51,9 +51,11 @@ extension MarkdownStyler {
 
             let request = EmbeddedImageRequest(name: url)
             let image: NSImage
+            let loadDestination: String?
             switch ctx.services.images.state(for: request) {
             case .ready(let resolved, _):
                 image = resolved
+                loadDestination = nil
             case .idle:
                 ctx.services.images.request(request, priority: .normal)
                 image = imagePlaceholder(
@@ -62,6 +64,7 @@ extension MarkdownStyler {
                     maxWidth: maxWidth,
                     theme: ctx.configuration.theme
                 )
+                loadDestination = nil
             case .loading:
                 image = imagePlaceholder(
                     symbol: "↻",
@@ -69,6 +72,7 @@ extension MarkdownStyler {
                     maxWidth: maxWidth,
                     theme: ctx.configuration.theme
                 )
+                loadDestination = nil
             case .failed(let failure):
                 image = imagePlaceholder(
                     symbol: "!",
@@ -76,6 +80,7 @@ extension MarkdownStyler {
                     maxWidth: maxWidth,
                     theme: ctx.configuration.theme
                 )
+                loadDestination = nil
             case .blocked(.unsupportedSource):
                 appendSecondaryMarkers(for: token, to: &attrs, theme: ctx.configuration.theme)
                 continue
@@ -86,6 +91,12 @@ extension MarkdownStyler {
                     maxWidth: maxWidth,
                     theme: ctx.configuration.theme
                 )
+                switch reason {
+                case .automaticLoadingDisabled, .insecureTransport:
+                    loadDestination = url
+                case .userConsentRequired, .unsupportedSource:
+                    loadDestination = nil
+                }
             }
 
             let minWidth = imageEmbedConfig.minimumWidth
@@ -146,9 +157,13 @@ extension MarkdownStyler {
             }
             if rendered {
                 // 绘制锚点会随折叠/展开模式变化；交互始终绑定完整图片 token。
-                attrs.append((token.range, [
+                var interactionAttributes: [NSAttributedString.Key: Any] = [
                     .blockImageSourceRange: NSValue(range: token.range)
-                ]))
+                ]
+                if !isActive, let loadDestination {
+                    interactionAttributes[.blockImageLoadDestination] = loadDestination
+                }
+                attrs.append((token.range, interactionAttributes))
             } else {
                 appendSecondaryMarkers(for: token, to: &attrs, theme: ctx.configuration.theme)
             }
@@ -218,9 +233,9 @@ extension MarkdownStyler {
         case .userConsentRequired:
             "等待允许加载网络图片"
         case .automaticLoadingDisabled:
-            "网络图片自动加载已关闭"
+            "自动加载已关闭，点击加载此图片"
         case .insecureTransport:
-            "HTTP 图片需要确认后加载"
+            "HTTP 图片，点击确认后加载"
         case .unsupportedSource:
             "不支持的图片来源"
         }

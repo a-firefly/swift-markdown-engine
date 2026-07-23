@@ -21,6 +21,11 @@ extension NSAttributedString.Key {
     /// Kept across collapsed and source-visible modes for hit testing and
     /// atomic keyboard interaction.
     static let blockImageSourceRange = NSAttributedString.Key("BlockImageSourceRange")
+    /// String — destination of a blocked remote image that may be loaded by
+    /// an explicit user click without changing the host's global policy.
+    static let blockImageLoadDestination = NSAttributedString.Key(
+        "BlockImageLoadDestination"
+    )
     static let thematicBreak = NSAttributedString.Key("ThematicBreak")
     /// Int nesting level (1-based) of a blockquote line; the fragment
     /// paints that many vertical bars in the left gutter.

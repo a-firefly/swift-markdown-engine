@@ -86,6 +86,9 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
     /// Called when the built-in image context menu asks the host to retry a
     /// failed image. The destination is preserved exactly as stored in Markdown.
     public var onRetryImage: ((String) -> Void)?
+    /// Called when the user explicitly asks to load one policy-blocked image.
+    /// This does not imply consent to change the host's global loading policy.
+    public var onLoadImage: ((String) -> Void)?
 
     /// Fires when the user clicks a `[[Name]]` link. The argument is the
     /// resolved opaque identifier (or the display name when no resolver
@@ -152,6 +155,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         onDropFiles: (([URL]) -> [String])? = nil,
         onOpenImage: ((String) -> Void)? = nil,
         onRetryImage: ((String) -> Void)? = nil,
+        onLoadImage: ((String) -> Void)? = nil,
         onLinkClick: ((String) -> Void)? = nil,
         onCaretRectChange: ((CGRect) -> Void)? = nil,
         onBuildContextMenu: ((NSMenu, NSRange) -> NSMenu)? = nil,
@@ -178,6 +182,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         self.onDropFiles = onDropFiles
         self.onOpenImage = onOpenImage
         self.onRetryImage = onRetryImage
+        self.onLoadImage = onLoadImage
         self.onLinkClick = onLinkClick
         self.onCaretRectChange = onCaretRectChange
         self.onBuildContextMenu = onBuildContextMenu
@@ -329,6 +334,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         context.coordinator.onBuildContextMenu = onBuildContextMenu
         context.coordinator.onOpenImage = onOpenImage
         context.coordinator.onRetryImage = onRetryImage
+        context.coordinator.onLoadImage = onLoadImage
         context.coordinator.onInlineSelectionChange = onInlineSelectionChange
         context.coordinator.onInlinePreviewKey = onInlinePreviewKey
         context.coordinator.onCodeBlockSelectionChange = onCodeBlockSelectionChange
@@ -637,6 +643,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         context.coordinator.onBuildContextMenu = onBuildContextMenu
         context.coordinator.onOpenImage = onOpenImage
         context.coordinator.onRetryImage = onRetryImage
+        context.coordinator.onLoadImage = onLoadImage
         context.coordinator.onInlineSelectionChange = onInlineSelectionChange
         context.coordinator.onInlinePreviewKey = onInlinePreviewKey
         context.coordinator.onCodeBlockSelectionChange = onCodeBlockSelectionChange

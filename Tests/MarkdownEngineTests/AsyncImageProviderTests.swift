@@ -66,6 +66,30 @@ struct AsyncImageProviderTests {
 
         #expect(metadata.rangeValue == expected)
     }
+
+    @Test("策略阻止的网络图片携带单次加载目的地址")
+    func blockedImageCarriesLoadDestination() throws {
+        let destination = "http://img.example.com/image.png"
+        let source = "![remote](\(destination))"
+        let configuration = MdnoteStyleSheet.default.editorConfiguration(
+            services: MarkdownEditorServices(images: BlockedAsyncImageProvider())
+        )
+        let attributes = MarkdownStyler.styleAttributes(
+            text: source,
+            fontName: NSFont.systemFont(ofSize: 15).fontName,
+            fontSize: 15,
+            caretLocation: -1,
+            activeTokenIndices: [],
+            precomputedTokens: MarkdownTokenizer.parseTokensViaAST(in: source),
+            configuration: configuration
+        )
+        let expected = NSRange(location: 0, length: (source as NSString).length)
+        let loadDestination = try #require(attributes.last { range, values in
+            range == expected && values[.blockImageLoadDestination] != nil
+        }?.1[.blockImageLoadDestination] as? String)
+
+        #expect(loadDestination == destination)
+    }
 }
 
 private struct LegacyImageProvider: EmbeddedImageProvider, @unchecked Sendable {
@@ -105,6 +129,16 @@ private struct FailedAsyncImageProvider: EmbeddedImageProvider {
             code: "notFound",
             message: "网络图片加载失败"
         ))
+    }
+
+    func fingerprint() -> AnyHashable { 0 }
+}
+
+private struct BlockedAsyncImageProvider: EmbeddedImageProvider {
+    func image(for reference: EmbeddedImageRequest) -> NSImage? { nil }
+
+    func state(for reference: EmbeddedImageRequest) -> MarkdownImageState {
+        .blocked(.insecureTransport)
     }
 
     func fingerprint() -> AnyHashable { 0 }

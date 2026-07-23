@@ -66,6 +66,9 @@ extension NativeTextView {
         }
 
         if event.clickCount == 1 {
+            if loadBlockedImageIfNeeded(atInsertionIndex: insertionIndex) {
+                return true
+            }
             selectedBlockImageRange = sourceRange
             setSelectedRange(sourceRange)
         } else {
@@ -84,6 +87,30 @@ extension NativeTextView {
             setSelectedRange(NSRange(location: editLocation, length: 0))
         }
         return true
+    }
+
+    /// A blocked placeholder is itself the load control. The destination
+    /// attribute exists only while the rendered token is collapsed.
+    func loadBlockedImageIfNeeded(atInsertionIndex index: Int) -> Bool {
+        guard
+            let storage = textStorage,
+            storage.length > 0,
+            let coordinator = delegate as? NativeTextViewCoordinator,
+            let load = coordinator.onLoadImage
+        else {
+            return false
+        }
+        for candidate in [index, index - 1] where candidate >= 0 && candidate < storage.length {
+            if let destination = storage.attribute(
+                .blockImageLoadDestination,
+                at: candidate,
+                effectiveRange: nil
+            ) as? String {
+                load(destination)
+                return true
+            }
+        }
+        return false
     }
 
     /// Handles selection deletion and horizontal navigation as a single image

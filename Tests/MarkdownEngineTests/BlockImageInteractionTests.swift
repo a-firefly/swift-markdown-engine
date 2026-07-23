@@ -122,6 +122,27 @@ struct BlockImageInteractionTests {
         #expect(textView.string == source)
     }
 
+    @Test("单击被阻止的图片占位请求单次加载")
+    func blockedPlaceholderClickLoadsOnce() {
+        let source = "![remote](https://example.com/image.png)"
+        let imageRange = NSRange(location: 0, length: (source as NSString).length)
+        let (textView, coordinator) = makeEditor(
+            source: source,
+            imageRange: imageRange
+        )
+        let destination = "https://example.com/image.png"
+        textView.textStorage?.addAttribute(
+            .blockImageLoadDestination,
+            value: destination,
+            range: imageRange
+        )
+        var loadedDestination: String?
+        coordinator.onLoadImage = { loadedDestination = $0 }
+
+        #expect(textView.loadBlockedImageIfNeeded(atInsertionIndex: 3))
+        #expect(loadedDestination == destination)
+    }
+
     private func makeTextView(source: String, imageRange: NSRange) -> NativeTextView {
         _ = NSApplication.shared
         let textView = NativeTextView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))

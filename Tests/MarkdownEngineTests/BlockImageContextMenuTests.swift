@@ -123,6 +123,35 @@ struct BlockImageContextMenuTests {
         #expect(NSPasteboard.general.string(forType: .string) == destination)
     }
 
+    @Test("被策略阻止的远程图片菜单支持单次加载")
+    func blockedRemoteImageLoadAction() throws {
+        let destination = "http://example.com/image.png"
+        let source = "![remote](\(destination))"
+        let (textView, coordinator, _) = makeEditor(
+            source: source,
+            imageProvider: BlockedContextMenuImageProvider()
+        )
+        var loadedDestination: String?
+        coordinator.onLoadImage = { loadedDestination = $0 }
+
+        let menu = try #require(coordinator.textView(
+            textView,
+            menu: NSMenu(),
+            for: rightMouseEvent(),
+            at: 3
+        ))
+
+        #expect(menu.items.map(\.title) == [
+            "加载此图片",
+            "复制地址",
+            "编辑 Markdown",
+            "复制 Markdown",
+            "删除图片"
+        ])
+        perform(try #require(menu.items.first { $0.title == "加载此图片" }))
+        #expect(loadedDestination == destination)
+    }
+
     private func makeEditor(
         source: String = "![photo](attachments/example.png)",
         imageProvider: any EmbeddedImageProvider = NoOpEmbeddedImageProvider()
@@ -192,6 +221,16 @@ private struct FailedContextMenuImageProvider: EmbeddedImageProvider {
 
     func state(for reference: EmbeddedImageRequest) -> MarkdownImageState {
         .failed(MarkdownImageFailure(code: "notFound", message: "加载失败"))
+    }
+
+    func fingerprint() -> AnyHashable { 0 }
+}
+
+private struct BlockedContextMenuImageProvider: EmbeddedImageProvider {
+    func image(for reference: EmbeddedImageRequest) -> NSImage? { nil }
+
+    func state(for reference: EmbeddedImageRequest) -> MarkdownImageState {
+        .blocked(.insecureTransport)
     }
 
     func fingerprint() -> AnyHashable { 0 }

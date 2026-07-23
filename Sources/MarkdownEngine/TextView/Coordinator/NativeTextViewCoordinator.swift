@@ -74,6 +74,8 @@ public final class NativeTextViewCoordinator: NSObject, NSTextViewDelegate {
     var onOpenImage: ((String) -> Void)?
     /// Host-owned retry action for a failed image destination.
     var onRetryImage: ((String) -> Void)?
+    /// Host-owned one-time load action for a policy-blocked image.
+    var onLoadImage: ((String) -> Void)?
     var onInlineSelectionChange: ((InlineSelectionState?) -> Void)?
     var onInlinePreviewKey: ((InlinePreviewKey) -> Bool)?
     var onCodeBlockSelectionChange: (([CodeBlockSelection]) -> Void)?
