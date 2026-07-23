@@ -91,6 +91,10 @@ public protocol EmbeddedImageProvider: Sendable {
     /// Cancels work that is no longer useful. Providers may leave this as a no-op.
     func cancel(_ reference: EmbeddedImageRequest)
 
+    /// Optional host-specific loading text. This lets storage-backed providers
+    /// distinguish an asset-sync wait from an ordinary network request.
+    func loadingMessage(for reference: EmbeddedImageRequest) -> String?
+
     /// Notification posted after a state transition that may change image
     /// presentation or layout. `nil` means the provider never changes in place.
     var imageStateDidChangeNotification: Notification.Name? { get }
@@ -111,6 +115,7 @@ public extension EmbeddedImageProvider {
 
     func request(_ reference: EmbeddedImageRequest, priority: ImageLoadPriority) {}
     func cancel(_ reference: EmbeddedImageRequest) {}
+    func loadingMessage(for reference: EmbeddedImageRequest) -> String? { nil }
     var imageStateDidChangeNotification: Notification.Name? { nil }
 }
 
