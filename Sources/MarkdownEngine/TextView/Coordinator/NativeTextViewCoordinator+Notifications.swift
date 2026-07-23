@@ -81,11 +81,48 @@ extension NativeTextViewCoordinator {
     @objc func handleImageStateChange(_ notification: Notification) {
         guard let tv = textView else { return }
         lastImageFingerprint = configuration.services.images.fingerprint()
-        if let layoutManager = tv.textLayoutManager {
-            layoutManager.invalidateLayout(for: layoutManager.documentRange)
-        }
         let fullRange = NSRange(location: 0, length: (tv.string as NSString).length)
         guard fullRange.length > 0 else { return }
         restyleTextView(tv, paragraphCandidates: [fullRange])
+        scheduleImageStateLayoutRefresh(for: tv)
+    }
+
+    /// Attribute edits are coalesced by TextKit 2. If an async image changes
+    /// dimensions without a mouse/scroll event, the current viewport can keep
+    /// displaying its old fragment until another interaction triggers layout.
+    /// Refresh on the next main-loop turn, after text storage has committed the
+    /// new image attributes, and remeasure the managed document frame as well.
+    private func scheduleImageStateLayoutRefresh(for textView: NSTextView) {
+        guard !isImageLayoutRefreshScheduled else { return }
+        isImageLayoutRefreshScheduled = true
+        DispatchQueue.main.async { [weak self, weak textView] in
+            guard let self else { return }
+            self.isImageLayoutRefreshScheduled = false
+            guard
+                self.textView === textView,
+                let nativeTextView = textView as? NativeTextView,
+                let layoutManager = nativeTextView.textLayoutManager
+            else {
+                return
+            }
+
+            layoutManager.invalidateLayout(for: layoutManager.documentRange)
+            nativeTextView.pendingFullLayoutMeasure = true
+            if let scrollView = nativeTextView.enclosingScrollView {
+                nativeTextView.recalcOverscroll(
+                    for: scrollView,
+                    debugTag: "imageStateChange"
+                )
+                (scrollView as? ClampedScrollView)?.clampToInsets()
+            } else {
+                layoutManager.ensureLayout(for: layoutManager.documentRange)
+            }
+            layoutManager.textViewportLayoutController.layoutViewport()
+            nativeTextView.needsLayout = true
+            nativeTextView.needsDisplay = true
+            nativeTextView.superview?.needsDisplay = true
+            nativeTextView.layoutSubtreeIfNeeded()
+            nativeTextView.displayIfNeeded()
+        }
     }
 }

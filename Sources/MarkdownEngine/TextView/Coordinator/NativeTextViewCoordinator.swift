@@ -60,6 +60,9 @@ public final class NativeTextViewCoordinator: NSObject, NSTextViewDelegate {
     private var busObservers: [NSObjectProtocol] = []
     private var registeredAppearanceObserverName: Notification.Name?
     private var registeredImageObserverName: Notification.Name?
+    /// Coalesces the viewport/layout tail of consecutive loading → ready
+    /// notifications. The queued pass always reads the latest styled state.
+    var isImageLayoutRefreshScheduled = false
     weak var textView: NSTextView?
     /// Owns the scroll-away header (build, content refresh, collapse/expand,
     /// teardown). Created on first reconcile with a non-nil header.

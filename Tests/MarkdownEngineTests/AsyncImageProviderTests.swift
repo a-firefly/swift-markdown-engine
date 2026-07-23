@@ -143,3 +143,124 @@ private struct BlockedAsyncImageProvider: EmbeddedImageProvider {
 
     func fingerprint() -> AnyHashable { 0 }
 }
+
+@MainActor
+@Suite("Asynchronous image layout refresh")
+struct AsyncImageLayoutRefreshTests {
+    @Test("下载完成通知无需滚动或点击即可提交视口刷新")
+    func notificationRefreshesViewportAndHeight() async throws {
+        _ = NSApplication.shared
+        let provider = MutableImageStateProvider()
+        let source = "![remote](https://example.com/image.png)\nafter"
+        let configuration = MdnoteStyleSheet.default.editorConfiguration(
+            services: MarkdownEditorServices(images: provider)
+        )
+        let stack = HeightBehaviorStack(
+            viewport: NSSize(width: 700, height: 500),
+            heightBehavior: .scrolls
+        )
+        stack.textView.configuration = configuration
+        let layoutManager = try #require(stack.textView.textLayoutManager)
+        let bridge = LayoutBridge(layoutManager)
+        stack.textView.layoutBridge = bridge
+
+        let coordinator = NativeTextViewCoordinator(
+            text: .constant(source),
+            fontName: NSFont.systemFont(ofSize: 15).fontName,
+            fontSize: 15,
+            isWikiLinkActive: .constant(false),
+            onLinkClick: nil,
+            onInlineSelectionChange: nil
+        )
+        coordinator.configuration = configuration
+        coordinator.layoutBridge = bridge
+        coordinator.textView = stack.textView
+        stack.textView.delegate = coordinator
+        stack.textView.string = source
+        stack.textView.setSelectedRange(NSRange(
+            location: (source as NSString).length,
+            length: 0
+        ))
+        coordinator.rebuildTextStorageAndStyle(
+            stack.textView,
+            from: source,
+            invalidateLayout: true
+        )
+        stack.textView.recalcOverscroll(
+            for: stack.scrollView,
+            debugTag: "imageStateTestInitial"
+        )
+        let placeholderHeight = stack.textView.baseContentHeight
+
+        provider.setReady(
+            NSImage(size: NSSize(width: 640, height: 400))
+        )
+        NotificationCenter.default.post(
+            name: provider.imageStateDidChangeNotification!,
+            object: provider
+        )
+        #expect(coordinator.isImageLayoutRefreshScheduled)
+
+        for _ in 0..<100 {
+            if renderedImage(in: stack.textView)?.size.height == 400,
+               !coordinator.isImageLayoutRefreshScheduled {
+                break
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        #expect(renderedImage(in: stack.textView)?.size.height == 400)
+        #expect(!coordinator.isImageLayoutRefreshScheduled)
+        #expect(stack.textView.baseContentHeight >= placeholderHeight)
+    }
+
+    private func renderedImage(in textView: NativeTextView) -> NSImage? {
+        guard let storage = textView.textStorage, storage.length > 0 else {
+            return nil
+        }
+        var result: NSImage?
+        storage.enumerateAttribute(
+            .latexImage,
+            in: NSRange(location: 0, length: storage.length)
+        ) { value, _, stop in
+            if let image = value as? NSImage {
+                result = image
+                stop.pointee = true
+            }
+        }
+        return result
+    }
+}
+
+private final class MutableImageStateProvider: EmbeddedImageProvider, @unchecked Sendable {
+    private let lock = NSLock()
+    private var image: NSImage?
+    let notificationName = Notification.Name(
+        "MarkdownEngineTests.mutable-image-state.\(UUID().uuidString)"
+    )
+
+    func image(for reference: EmbeddedImageRequest) -> NSImage? {
+        lock.withLock { image }
+    }
+
+    func state(for reference: EmbeddedImageRequest) -> MarkdownImageState {
+        lock.withLock {
+            guard let image else { return .loading }
+            return .ready(image: image, revision: 1)
+        }
+    }
+
+    func setReady(_ image: NSImage) {
+        lock.withLock {
+            self.image = image
+        }
+    }
+
+    var imageStateDidChangeNotification: Notification.Name? {
+        notificationName
+    }
+
+    func fingerprint() -> AnyHashable {
+        lock.withLock { image == nil ? 0 : 1 }
+    }
+}
