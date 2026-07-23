@@ -72,7 +72,8 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
     /// When `false` the editor renders read-only with no caret.
     public var isEditable: Bool
     /// Optional paste hook. Return a Markdown image-embed string (e.g.
-    /// `"![[my-image]]"`) to insert at the caret, or `nil` to fall through
+    /// `"![[my-image]]"`) to insert at the caret, an empty string when an
+    /// image paste was handled without insertion, or `nil` to fall through
     /// to the system's default plain-text paste.
     public var onPasteImage: ((NSPasteboard) -> String?)?
     /// Finder 文件拖放钩子。宿主负责校验和保存文件，并按输入顺序返回

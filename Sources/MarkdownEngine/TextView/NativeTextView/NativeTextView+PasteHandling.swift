@@ -21,8 +21,7 @@ extension NativeTextView {
 
         let pasteboard = NSPasteboard.general
 
-        if let imageEmbed = onPasteImage?(pasteboard), !imageEmbed.isEmpty {
-            insertBlockEmbed(imageEmbed)
+        if handleImagePaste(from: pasteboard) {
             return
         }
 
@@ -72,6 +71,19 @@ extension NativeTextView {
         }
 
         pasteAsPlainText(sender)
+    }
+
+    /// Returns `true` once the host has explicitly handled image content.
+    /// An empty result intentionally consumes a cancelled or failed image
+    /// paste without letting a file URL fall through as ordinary text.
+    func handleImagePaste(from pasteboard: NSPasteboard) -> Bool {
+        guard let imageEmbed = onPasteImage?(pasteboard) else {
+            return false
+        }
+        if !imageEmbed.isEmpty {
+            insertBlockEmbed(imageEmbed)
+        }
+        return true
     }
 
     /// Insert pasted content as its own coalescing-fenced undo step: the paste
