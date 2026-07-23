@@ -77,4 +77,15 @@ extension NativeTextViewCoordinator {
         let fullRange = NSRange(location: 0, length: (tv.string as NSString).length)
         restyleTextView(tv, paragraphCandidates: [fullRange])
     }
+
+    @objc func handleImageStateChange(_ notification: Notification) {
+        guard let tv = textView else { return }
+        lastImageFingerprint = configuration.services.images.fingerprint()
+        if let layoutManager = tv.textLayoutManager {
+            layoutManager.invalidateLayout(for: layoutManager.documentRange)
+        }
+        let fullRange = NSRange(location: 0, length: (tv.string as NSString).length)
+        guard fullRange.length > 0 else { return }
+        restyleTextView(tv, paragraphCandidates: [fullRange])
+    }
 }

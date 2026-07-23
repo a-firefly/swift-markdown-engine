@@ -92,7 +92,15 @@ final class EmbeddedImageCache {
             return cached
         }
 
-        guard let image = services.images.image(for: reference.providerRequest) else {
+        let request = reference.providerRequest
+        let image: NSImage
+        switch services.images.state(for: request) {
+        case .ready(let resolved, _):
+            image = resolved
+        case .idle:
+            services.images.request(request, priority: .normal)
+            return nil
+        case .loading, .failed, .blocked:
             return nil
         }
 

@@ -41,7 +41,15 @@ extension MarkdownStyler {
             let isActive = ctx.activeTokenIndices.contains(idx)
 
             let request = EmbeddedImageRequest(name: url)
-            guard let image = ctx.services.images.image(for: request) else {
+            let image: NSImage
+            switch ctx.services.images.state(for: request) {
+            case .ready(let resolved, _):
+                image = resolved
+            case .idle:
+                ctx.services.images.request(request, priority: .normal)
+                appendSecondaryMarkers(for: token, to: &attrs, theme: ctx.configuration.theme)
+                continue
+            case .loading, .failed, .blocked:
                 appendSecondaryMarkers(for: token, to: &attrs, theme: ctx.configuration.theme)
                 continue
             }

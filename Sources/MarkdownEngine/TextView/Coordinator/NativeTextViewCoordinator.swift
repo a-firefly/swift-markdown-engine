@@ -40,6 +40,7 @@ public final class NativeTextViewCoordinator: NSObject, NSTextViewDelegate {
         didSet {
             subscribeToBusNotifications(replacing: oldValue.services.bus)
             subscribeToAppearanceNotification()
+            subscribeToImageStateNotification()
             // Precompiled registry for the per-keystroke parse path — deriving
             // it from the configuration on every keystroke would rebuild the
             // delimiter arrays + fingerprint string each time.
@@ -58,6 +59,7 @@ public final class NativeTextViewCoordinator: NSObject, NSTextViewDelegate {
     var lastWikiFingerprint: AnyHashable?
     private var busObservers: [NSObjectProtocol] = []
     private var registeredAppearanceObserverName: Notification.Name?
+    private var registeredImageObserverName: Notification.Name?
     weak var textView: NSTextView?
     /// Owns the scroll-away header (build, content refresh, collapse/expand,
     /// teardown). Created on first reconcile with a non-nil header.
@@ -272,6 +274,7 @@ public final class NativeTextViewCoordinator: NSObject, NSTextViewDelegate {
         super.init()
         // Init + didSet share this helper so the observer tracks whichever service is current.
         subscribeToAppearanceNotification()
+        subscribeToImageStateNotification()
     }
 
     /// Refreshes bindings supplied by the current SwiftUI wrapper value.
@@ -308,6 +311,25 @@ public final class NativeTextViewCoordinator: NSObject, NSTextViewDelegate {
             object: nil
         )
         registeredAppearanceObserverName = name
+    }
+
+    /// Tracks asynchronous provider mutations even when SwiftUI keeps the same
+    /// provider value and therefore does not call `updateNSView`.
+    private func subscribeToImageStateNotification() {
+        let target = configuration.services.images.imageStateDidChangeNotification
+        if registeredImageObserverName == target { return }
+        if let current = registeredImageObserverName {
+            NotificationCenter.default.removeObserver(self, name: current, object: nil)
+        }
+        registeredImageObserverName = nil
+        guard let name = target else { return }
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleImageStateChange(_:)),
+            name: name,
+            object: nil
+        )
+        registeredImageObserverName = name
     }
 
     /// Subscribe to whichever bus notification names the current configuration

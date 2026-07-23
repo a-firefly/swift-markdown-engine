@@ -79,10 +79,70 @@ public protocol EmbeddedImageProvider: Sendable {
     /// is available.
     func image(for reference: EmbeddedImageRequest) -> NSImage?
 
+    /// Returns the provider's current asynchronous state without blocking.
+    /// Legacy synchronous providers receive a default implementation backed
+    /// by ``image(for:)``.
+    func state(for reference: EmbeddedImageRequest) -> MarkdownImageState
+
+    /// Starts resolving an idle image. Providers must coalesce duplicate
+    /// requests because styling may ask more than once while a document changes.
+    func request(_ reference: EmbeddedImageRequest, priority: ImageLoadPriority)
+
+    /// Cancels work that is no longer useful. Providers may leave this as a no-op.
+    func cancel(_ reference: EmbeddedImageRequest)
+
+    /// Notification posted after a state transition that may change image
+    /// presentation or layout. `nil` means the provider never changes in place.
+    var imageStateDidChangeNotification: Notification.Name? { get }
+
     /// A coarse fingerprint of the provider's current state. Returning
     /// a different value invalidates the engine's image cache. Embedders
     /// typically combine the IDs of all known images.
     func fingerprint() -> AnyHashable
+}
+
+public extension EmbeddedImageProvider {
+    func state(for reference: EmbeddedImageRequest) -> MarkdownImageState {
+        guard let image = image(for: reference) else { return .idle }
+        return .ready(image: image, revision: fingerprint())
+    }
+
+    func request(_ reference: EmbeddedImageRequest, priority: ImageLoadPriority) {}
+    func cancel(_ reference: EmbeddedImageRequest) {}
+    var imageStateDidChangeNotification: Notification.Name? { nil }
+}
+
+/// Snapshot returned by an asynchronous image provider.
+public enum MarkdownImageState: @unchecked Sendable {
+    case idle
+    case loading
+    case ready(image: NSImage, revision: AnyHashable)
+    case failed(MarkdownImageFailure)
+    case blocked(MarkdownImageBlockReason)
+}
+
+/// Stable failure information suitable for a host-owned retry UI.
+public struct MarkdownImageFailure: Sendable, Equatable {
+    public let code: String
+    public let message: String
+
+    public init(code: String, message: String) {
+        self.code = code
+        self.message = message
+    }
+}
+
+/// Why a provider intentionally did not start a network or storage request.
+public enum MarkdownImageBlockReason: String, Sendable {
+    case userConsentRequired
+    case automaticLoadingDisabled
+    case insecureTransport
+    case unsupportedSource
+}
+
+/// Scheduling hint supplied by the presentation layer.
+public enum ImageLoadPriority: Sendable {
+    case normal
 }
 
 /// What the engine asks an `EmbeddedImageProvider` for.
@@ -105,6 +165,9 @@ public struct EmbeddedImageRequest: Sendable, Equatable {
 public struct NoOpEmbeddedImageProvider: EmbeddedImageProvider {
     public init() {}
     public func image(for reference: EmbeddedImageRequest) -> NSImage? { nil }
+    public func state(for reference: EmbeddedImageRequest) -> MarkdownImageState {
+        .blocked(.unsupportedSource)
+    }
     public func fingerprint() -> AnyHashable { 0 }
 }
 
