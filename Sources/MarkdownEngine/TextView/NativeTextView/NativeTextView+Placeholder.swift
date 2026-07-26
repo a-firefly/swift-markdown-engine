@@ -38,15 +38,16 @@ extension NativeTextView {
     /// called from every `updateNSView`.
     func setPlaceholder(_ attributed: NSAttributedString?) {
         if let attributed {
+            let aligned = alignedPlaceholder(attributed)
             let view: PlaceholderLabelView
             if let existing = placeholderView {
                 view = existing
-                if existing.attributedText?.isEqual(to: attributed) != true {
-                    existing.attributedText = attributed
+                if existing.attributedText?.isEqual(to: aligned) != true {
+                    existing.attributedText = aligned
                 }
             } else {
                 view = PlaceholderLabelView()
-                view.attributedText = attributed
+                view.attributedText = aligned
                 view.autoresizingMask = [.width, .height]
                 addSubview(view)
                 placeholderView = view
@@ -78,6 +79,42 @@ extension NativeTextView {
         if placeholderView.isHidden != shouldHide {
             placeholderView.isHidden = shouldHide
         }
+    }
+
+    /// Match the empty editor's line box and centered baseline so its insertion
+    /// point and the placeholder share the same visual center.
+    private func alignedPlaceholder(
+        _ attributed: NSAttributedString
+    ) -> NSAttributedString {
+        guard attributed.length > 0 else { return attributed }
+
+        let font = baseFont
+        let (_, paragraphStyle) = TextStylingService.makeBaseFontAndStyle(
+            fontName: font.fontName,
+            fontSize: font.pointSize,
+            layoutBridge: layoutBridge,
+            configuration: configuration
+        )
+        let baselineOffset = TextStylingService.centeredBaselineOffset(
+            font: font,
+            lineHeight: paragraphStyle.minimumLineHeight,
+            configuration: configuration
+        )
+        let result = NSMutableAttributedString(attributedString: attributed)
+        let fullRange = NSRange(location: 0, length: result.length)
+        result.addAttribute(
+            .paragraphStyle,
+            value: paragraphStyle,
+            range: fullRange
+        )
+        if baselineOffset != 0 {
+            result.addAttribute(
+                .baselineOffset,
+                value: baselineOffset,
+                range: fullRange
+            )
+        }
+        return result
     }
 
     /// The text container's content area: where TextKit places the first line.

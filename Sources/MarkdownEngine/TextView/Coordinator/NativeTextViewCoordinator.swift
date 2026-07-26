@@ -113,6 +113,7 @@ public final class NativeTextViewCoordinator: NSObject, NSTextViewDelegate {
     var wtUndoneDuringSession: Bool = false
     var wtPostUndoSnapshot: String?
     var lastAppliedInlineReplacementID: UUID?
+    var lastHandledFocusRequestID: UUID?
     var activeTokenIndices: Set<Int> = []
     var previousActiveTokenIndices: Set<Int> = []
     var wikiLinkMetadata: [WikiLinkService.RangeKey: WikiLinkService.LinkMetadata] = [:]
@@ -304,6 +305,36 @@ public final class NativeTextViewCoordinator: NSObject, NSTextViewDelegate {
     /// Captures the edit transaction's destination before its async writeback.
     func textBindingSnapshot() -> Binding<String> {
         _text
+    }
+
+    /// Defer until SwiftUI has attached the representable to a window and the
+    /// synchronous document rebuild in `updateNSView` has completed.
+    func scheduleFocusRequest(_ requestID: UUID?, in textView: NSTextView) {
+        guard let requestID,
+              requestID != lastHandledFocusRequestID else {
+            return
+        }
+
+        DispatchQueue.main.async { [weak self, weak textView] in
+            guard let self, let textView else { return }
+            self.applyFocusRequest(requestID, to: textView)
+        }
+    }
+
+    @discardableResult
+    func applyFocusRequest(_ requestID: UUID, to textView: NSTextView) -> Bool {
+        guard requestID != lastHandledFocusRequestID,
+              textView.isEditable,
+              let window = textView.window else {
+            return false
+        }
+
+        if textView.string.isEmpty {
+            textView.setSelectedRange(NSRange(location: 0, length: 0))
+        }
+        guard window.makeFirstResponder(textView) else { return false }
+        lastHandledFocusRequestID = requestID
+        return true
     }
 
     /// (Re)register the syntax-highlighter appearance observer; idempotent and unsubscribes on nil.
