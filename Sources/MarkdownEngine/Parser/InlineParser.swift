@@ -2,13 +2,11 @@
 //  InlineParser.swift
 //  MarkdownEngine
 //
-//  Phase 2 of the regex→AST refactor: the inline-structure pass. Given the
-//  text of a single inline-bearing block, it produces an inline AST node tree
-//  with correct CommonMark precedence — replacing the per-construct regex soup
-//  that the current tokenizer uses inside each block.
+//  Inline-structure pass. Given the text of a single inline-bearing block, it
+//  produces an inline AST node tree with correct CommonMark precedence.
 //
-//  Built construct by construct, test-first. Ranges in the returned tree are
-//  relative to the parsed string; callers offset to document coordinates.
+//  Ranges in the returned tree are relative to the parsed string; callers
+//  offset them to document coordinates.
 //
 //  Pipeline (each pass claims spans only in regions not already claimed, so
 //  there are never partial overlaps and buildTree is a clean containment tree):

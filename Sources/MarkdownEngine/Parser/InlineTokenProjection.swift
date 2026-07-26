@@ -1,17 +1,14 @@
 //
-//  InlineASTAdapter.swift
+//  InlineTokenProjection.swift
 //  MarkdownEngine
 //
-//  Phase 2.5 bridge: flattens an inline AST (`[InlineNode]`) into the legacy
-//  `[MarkdownToken]` shape the existing styler consumes. Walking the tree and
-//  emitting one token per markup node (recursing into children) reproduces the
-//  legacy tokenizer's flat, overlapping token set — so the new AST parser can
-//  feed the unchanged styler. `.text` nodes carry no token.
+//  Projects an inline AST into the flat token index consumed by interaction
+//  and dedicated image/LaTeX rendering passes. `.text` nodes carry no token.
 //
 
 import Foundation
 
-enum InlineASTAdapter {
+enum InlineTokenProjection {
 
     static func tokens(from nodes: [InlineNode]) -> [MarkdownToken] {
         var result: [MarkdownToken] = []

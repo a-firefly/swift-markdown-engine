@@ -2,22 +2,13 @@
 //  BlockParser.swift
 //  MarkdownEngine
 //
-//  Phase 1 of the regex→AST refactor: the block-structure pass. Splits the
-//  document into a flat, gap-free (tiling) sequence of blocks following the
+//  Block-structure pass. Splits the document into a flat, gap-free (tiling)
+//  sequence of blocks following the
 //  CommonMark two-phase model — block structure first, inline content later.
 //  Inline parsing happens per inline-bearing block in a separate step.
 //
 //  Ranges are absolute UTF-16 NSRanges into the source (the editor is
 //  NSTextView / TextKit-2 based, so UTF-16 offsets are the native currency).
-//  Storing relative widths (green-tree style, for cheap incremental reparse)
-//  is a deliberate Phase 3 concern and intentionally deferred here.
-//
-//  Line classification mirrors the recognition the current regex tokenizer /
-//  styler perform, so block ranges line up with today's tokens:
-//    • heading        — headingRegex        `^\s*#{1,6} +…`
-//    • thematic break — styler HR pattern   `^\s*(-{3,}|\*{3,}|_{3,})\s*$`
-//    • fenced code    — codeBlockRegex       opening/closing ``` line
-//    • blockquote     — structural prefix    `^[ \t]{0,3}(>…)`
 //
 
 import Foundation
@@ -31,7 +22,7 @@ enum BlockKind: Equatable {
     case fencedCode      // ```…``` — opaque (no inline parsing inside)
     case blockLatex      // $$…$$ — opaque
     case table           // GFM table — opaque (rendered as a unit)
-    case thematicBreak   // `---` / `***` / `___` — produces no token today
+    case thematicBreak   // `---` / `***` / `___`
     case blank           // blank / whitespace-only line(s) — separator
     case ext(String)     // extension-supplied fenced block (id), inline-bearing content
 }

@@ -4,8 +4,8 @@
 //
 //  The live tokenization pipeline. For each block from `BlockParser`:
 //  block-level tokens (heading, blockquote, table, block LaTeX, code) come from
-//  `BlockLevelTokenizer` (hand scanners, no regex), while ALL inline tokens come
-//  from the AST (`InlineParser` → `InlineASTAdapter`). Results are offset back
+//  `BlockLevelTokenizer` (semantic range projection), while all inline tokens
+//  come from the AST (`InlineParser` → `InlineTokenProjection`). Results are offset back
 //  into document coordinates. Fenced-code blocks emit only their code-block
 //  token (no inline markup inside).
 //
@@ -107,7 +107,7 @@ extension MarkdownTokenizer {
             let m = (lo + hi) / 2
             if NSMaxRange(blocks[m].range) >= changeStart { hi = m } else { lo = m + 1 }
         }
-        var first = lo
+        let first = lo
         lo = 0; hi = blocks.count - 1
         while lo < hi {                       // last block starting <= changeEndNew
             let m = (lo + hi + 1) / 2
@@ -174,10 +174,10 @@ extension MarkdownTokenizer {
             let ns = sub as NSString
             let content = block.contentRange
             inline = content.length > 0
-                ? InlineASTAdapter.tokens(from: InlineParser.parse(ns, range: content, registry: registry))
+                ? InlineTokenProjection.tokens(from: InlineParser.parse(ns, range: content, registry: registry))
                 : []
         } else {
-            inline = InlineASTAdapter.tokens(from: InlineParser.parse(sub, registry: registry))
+            inline = InlineTokenProjection.tokens(from: InlineParser.parse(sub, registry: registry))
         }
         let computed = blockLevel + inline
 

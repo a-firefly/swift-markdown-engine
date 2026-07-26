@@ -79,7 +79,7 @@ enum CodeBlockGeometry {
 
 final class MarkdownTextLayoutFragment: NSTextLayoutFragment {
 
-    /// Strip below an overlay block for the legacy-small scroller (~11pt) + buffer.
+    /// Strip below an overlay block for AppKit's compact scroller (~11pt) plus buffer.
     static let scrollableBlockScrollerStrip: CGFloat = 14
 
     // MARK: - FB15131180
@@ -375,12 +375,9 @@ final class MarkdownTextLayoutFragment: NSTextLayoutFragment {
 
         let yPosition: CGFloat
         if let blockOffsetY {
-            // Backward-compatible interpretation: `blockOffsetY` is the gap
-            // from the FIRST line's top to the image's top (= baseLineHeight
-            // + imageGap on a single-line source). Re-anchor to the last
-            // line by subtracting one line height, leaving the same single-
-            // line geometry intact while pushing the image down by one
-            // extra line per wrap.
+            // `blockOffsetY` is measured from the first line's top to the
+            // image's top. Re-anchor to the last wrapped line while keeping
+            // single-line geometry unchanged.
             yPosition = lastLineMaxY + blockOffsetY - lineHeight
         } else {
             yPosition = firstLineMinY + (lineHeight - imageBounds.height) / 2

@@ -4,26 +4,14 @@
 //
 //  Created by Luca Chen on 16.03.26.
 //
-//  Find-in-document highlighting. The host app posts the bus notifications
-//  registered in `MarkdownEditorBus.findScrollToRange` /
-//  `findClearHighlights` to drive the highlight overlay; this extension
-//  renders the highlights into the underlying NSTextStorage and scrolls the
-//  current match into view.
+//  Find-in-document highlighting. The engine matches its displayed text,
+//  renders highlights into NSTextStorage, and scrolls the current match into
+//  view.
 //
 
 import AppKit
 
 extension NativeTextViewCoordinator {
-    /// Legacy path: the host computes match ranges and posts them. Kept for compatibility, but
-    /// it trusts SOURCE-coordinate ranges, which misalign wherever the displayed text is shorter
-    /// than the source (node links etc.). Prefer `handleFindQuery`.
-    @objc func handleFindScrollToRange(_ notification: Notification) {
-        guard let info = notification.userInfo,
-              let currentIndex = info["currentIndex"] as? Int,
-              let allRanges = info["allRanges"] as? [NSRange] else { return }
-        renderFindMatches(allRanges, currentIndex: currentIndex)
-    }
-
     /// Find against the engine's OWN displayed text (`tv.string`). Matches are computed in
     /// DISPLAY coordinates, so highlights land correctly even where the displayed text differs
     /// from the source (node links rendered shorter than `[[Name|UUID]]`, LaTeX, images). Posts

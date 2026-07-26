@@ -197,7 +197,7 @@ struct MdnoteTaskListPresentationTests {
     }
 
     @Test("upstream defaults retain permissive task syntax and completed strike")
-    func upstreamDefaultsRemainCompatible() {
+    func upstreamDefaultsRemainAvailable() {
         for source in ["* [ ] task", "- [X] task"] {
             let presentation = resolve(source, configuration: .default)
             #expect(presentation.decorations.contains {

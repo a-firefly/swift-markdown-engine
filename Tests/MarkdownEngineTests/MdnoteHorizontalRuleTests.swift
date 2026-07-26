@@ -75,7 +75,7 @@ struct MdnoteHorizontalRuleTests {
         #expect(rect == CGRect(x: 22, y: 19, width: 176, height: 2))
     }
 
-    @Test("upstream defaults preserve historical natural metrics and stroke fallback")
+    @Test("default style uses natural metrics and theme stroke color")
     func upstreamDefaults() {
         let style = MarkdownEditorConfiguration.default.horizontalRule
 

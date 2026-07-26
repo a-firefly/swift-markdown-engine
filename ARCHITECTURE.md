@@ -54,14 +54,11 @@ regexes are gone, replaced by hand-written scanners and a real syntax tree.
 **Tokens are now a projection of the AST, not the source of truth.**
 `MarkdownTokenizer` is just a namespace; its entry point `parseTokensViaAST`
 (implemented in **`BlockScopedTokenizer`** — the live tokenization pipeline)
-walks each `BlockParser` block and emits the legacy flat `[MarkdownToken]`
-shape: block-level tokens (heading, blockquote, fenced code, table, block
-LaTeX) come from **`BlockLevelTokenizer`** (hand scanners), inline tokens from
-the AST via **`InlineASTAdapter`** (`[InlineNode]` → `[MarkdownToken]`). Token
-shapes are reproduced 1:1 from the old regex tokenizer (parity-checked), so the
-consumers that still read tokens — the NSImage render passes, code-block
-handling, `MarkdownInputHandler`, `ContextMenu`, and `MarkdownDetection`
-(caret-aware active-token indices) — keep working unchanged.
+walks each `BlockParser` block and emits a flat `[MarkdownToken]` index:
+block-level tokens come from **`BlockLevelTokenizer`**, and inline tokens come
+from the AST via **`InlineTokenProjection`** (`[InlineNode]` →
+`[MarkdownToken]`). Dedicated image/LaTeX render passes, context menus, and
+caret-aware interaction lookup consume this index without reparsing source.
 
 **Invariant:** Ranges everywhere are absolute UTF-16 `NSRange`s into the source
 (the editor is TextKit-2 / `NSTextView`-based, so UTF-16 offsets are the native
@@ -87,19 +84,19 @@ never take text away from core markdown.
 
 ## [`Services/`](Sources/MarkdownEngine/Services): how does the engine talk to your app?
 
-`MarkdownEditorServices.swift` declares the four service protocols. Each is
-called synchronously when its construct is styled or rendered: `WikiLinkResolver`
-while styling wiki-links, `EmbeddedImageProvider` from the image-embed render
-pass, `SyntaxHighlighter` from code styling, `LatexRenderer` from the LaTeX
-render passes.
+`MarkdownEditorServices.swift` declares the four service protocols.
+`WikiLinkResolver`, `SyntaxHighlighter`, and `LatexRenderer` provide
+synchronous snapshots during styling. `EmbeddedImageProvider.state(for:)`
+returns a non-blocking snapshot; visible images are requested separately and
+provider notifications trigger targeted restyling.
 
 `WikiLinkService.swift` handles the dual-form storage / display transform —
 storage is `[[Name|<id>]]`, display is `[[Name]]`. The coordinator runs it both
 ways every time `rebuildTextStorageAndStyle()` fires.
 
-**Invariant:** Service callbacks are synchronous. If an embedder's
-implementation is slow, it caches (both bundled bridges do); the engine never
-async-renders.
+**Invariant:** Styling never blocks on image I/O. Image providers coalesce
+asynchronous work, expose state synchronously, and notify the engine after a
+state transition.
 
 **Invariant:** Wiki-link storage and display are different strings. Display IDs
 never leak into the binding.
@@ -109,9 +106,8 @@ never leak into the binding.
 `MarkdownASTStyler.styleAttributes()` is the live styler. It walks the document
 AST and emits `[StyledRange]`, **composing** attributes on descent: a heading
 sets a large bold font, descending into bold adds the bold trait (keeping the
-size), into italic adds italic — so nested / combined inline styles stack
-instead of overwriting each other. (Composition is what the old flat pass
-pipeline got wrong, e.g. the shrinking bold in `# **n*o*des**`.)
+size), and descending into italic adds the italic trait. Nested and combined
+inline styles therefore stack correctly.
 
 `MarkdownStyler.styleAttributes()` (`MarkdownStyler.swift:43`) is now a thin
 facade: it builds the `StylingContext`, runs the AST styler for all text

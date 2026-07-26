@@ -2,14 +2,9 @@
 //  BlockLevelTokenizer.swift
 //  MarkdownEngine
 //
-//  Builds the block-level MarkdownTokens (heading, blockquote, fenced code,
-//  table, block LaTeX) directly from already-classified block substrings —
-//  replacing the legacy `parseTokens` regexes. Inline tokens come from the AST
-//  (`InlineParser` → `InlineASTAdapter`); this only covers block-level kinds.
-//
-//  Token shapes are reproduced 1:1 from the old regex tokenizer so every
-//  downstream consumer (ContextMenu, code/LaTeX detection, the NSImage render
-//  passes) sees identical tokens. A parity check pins that during the swap.
+//  Projects already-classified semantic blocks into MarkdownTokens for
+//  interaction lookup and dedicated image/LaTeX rendering passes. Inline
+//  tokens are projected separately from InlineNode values.
 //
 
 import Foundation
@@ -18,10 +13,7 @@ enum BlockLevelTokenizer {
 
     private static let dollar: unichar = 0x24
     private static let hash: unichar = 0x23
-    private static let pipe: unichar = 0x7C
     private static let gt: unichar = 0x3E
-    private static let dash: unichar = 0x2D
-    private static let colon: unichar = 0x3A
     private static let space: unichar = 0x20
     private static let tab: unichar = 0x09
     private static let lf: unichar = 0x0A
@@ -51,8 +43,7 @@ enum BlockLevelTokenizer {
         case .ext(let id): return extensionBlock(in: sub, id: id,
                                                  fence: registry.blockEntry(for: id)?.fence ?? "")
         case .paragraph, .list, .thematicBreak, .blank:
-            // Safety-net table scan; tables/block LaTeX are their own blocks now, inline `$$…$$` stays plain.
-            return scanTables(in: sub)
+            return []
         }
     }
 
@@ -89,7 +80,7 @@ enum BlockLevelTokenizer {
             markerRanges: markers)]
     }
 
-    // MARK: - Heading  (legacy `^\s*(#{1,6}) +(.*)$`)
+    // MARK: - Heading
 
     private static func heading(in s: NSString) -> [MarkdownToken] {
         let len = s.length
@@ -110,7 +101,7 @@ enum BlockLevelTokenizer {
         return [MarkdownToken(kind: .heading, range: tokenRange, contentRange: content, markerRanges: markers)]
     }
 
-    // MARK: - Blockquote  (legacy `^[ \t]{0,3}((?:>[ \t]?)+)(.*)$`, one token per line)
+    // MARK: - Blockquote
 
     private static func blockquote(in s: NSString) -> [MarkdownToken] {
         let len = s.length
@@ -140,7 +131,7 @@ enum BlockLevelTokenizer {
         return tokens
     }
 
-    // MARK: - Fenced code  (legacy ```lang\n…\n```)
+    // MARK: - Fenced code
 
     private static func codeBlock(in s: NSString) -> [MarkdownToken] {
         guard s.length >= 3 else { return [] }
@@ -149,7 +140,7 @@ enum BlockLevelTokenizer {
             text: s
         )
         guard let closingMarker = node.closingMarkerRange else {
-            return []   // no closing fence → legacy didn't match
+            return []
         }
         return [MarkdownToken(
             kind: .codeBlock,
@@ -158,7 +149,7 @@ enum BlockLevelTokenizer {
             markerRanges: [node.openingLineRange, closingMarker])]
     }
 
-    // MARK: - Table  (legacy header `|…|` + separator `|-…-|` + data rows)
+    // MARK: - Table
 
     private static func semanticTable(in s: NSString) -> [MarkdownToken] {
         guard s.length > 0 else { return [] }
@@ -175,71 +166,7 @@ enum BlockLevelTokenizer {
         )]
     }
 
-    /// Compatibility safety net for callers that hand this tokenizer an
-    /// unclassified paragraph. The normal `.table` path consumes TableNode.
-    private static func scanTables(in s: NSString) -> [MarkdownToken] {
-        let len = s.length
-        var tokens: [MarkdownToken] = []
-        var lineStart = 0
-        while lineStart < len {
-            let (contentEnd, nextStart) = line(in: s, from: lineStart)
-            if isTableRow(s, lineStart, contentEnd), nextStart < len {
-                let (sepEnd, afterSep) = line(in: s, from: nextStart)
-                if isTableSeparator(s, nextStart, sepEnd) {
-                    var rowEnd = sepEnd
-                    var cursor = afterSep
-                    while cursor < len {
-                        let (cEnd, cNext) = line(in: s, from: cursor)
-                        guard isTableRow(s, cursor, cEnd) else { break }
-                        rowEnd = cEnd
-                        if cNext <= cursor { cursor = cEnd; break }
-                        cursor = cNext
-                    }
-                    tokens.append(MarkdownToken(
-                        kind: .table,
-                        range: NSRange(location: lineStart, length: rowEnd - lineStart),
-                        contentRange: NSRange(location: lineStart, length: rowEnd - lineStart),
-                        markerRanges: []))
-                    lineStart = cursor
-                    continue
-                }
-            }
-            if nextStart <= lineStart { break }
-            lineStart = nextStart
-        }
-        return tokens
-    }
-
-    /// `^[ \t]*\|.+\|[ \t]*$` — a pipe, ≥1 char, a pipe (trailing ws allowed).
-    private static func isTableRow(_ s: NSString, _ start: Int, _ end: Int) -> Bool {
-        var i = start
-        while i < end, isWS(s.character(at: i)) { i += 1 }
-        guard i < end, s.character(at: i) == pipe else { return false }
-        var j = end
-        while j > i, isWS(s.character(at: j - 1)) { j -= 1 }
-        guard j - 1 > i, s.character(at: j - 1) == pipe else { return false }
-        return (j - 1) - (i + 1) >= 1
-    }
-
-    /// `^[ \t]*\|[- \t:|]+\|[ \t]*$` — outer pipes, inner only `- : | space tab`.
-    private static func isTableSeparator(_ s: NSString, _ start: Int, _ end: Int) -> Bool {
-        var i = start
-        while i < end, isWS(s.character(at: i)) { i += 1 }
-        guard i < end, s.character(at: i) == pipe else { return false }
-        var j = end
-        while j > i, isWS(s.character(at: j - 1)) { j -= 1 }
-        guard j - 1 > i, s.character(at: j - 1) == pipe else { return false }
-        var k = i + 1
-        var count = 0
-        while k < j - 1 {
-            let c = s.character(at: k)
-            guard c == dash || c == space || c == tab || c == colon || c == pipe else { return false }
-            count += 1; k += 1
-        }
-        return count >= 1
-    }
-
-    // MARK: - Block LaTeX  (legacy `(?s)(?<!\$)\$\$(.+?)\$\$`)
+    // MARK: - Block LaTeX
 
     private static func blockLatex(in s: NSString) -> [MarkdownToken] {
         let len = s.length

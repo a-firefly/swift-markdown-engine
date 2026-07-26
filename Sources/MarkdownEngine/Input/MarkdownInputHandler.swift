@@ -11,24 +11,21 @@ import AppKit
 
 enum MarkdownInputHandler {
 
-    /// `codeTokens` (codeBlock + inlineCode, from the keystroke's existing
-    /// parse) answers "is the caret in code?" without the O(doc) document
-    /// scan the handler otherwise runs on every space/Enter/Tab.
+    /// `codeTokens` comes from the coordinator's existing keystroke parse, so
+    /// structural input never reparses the document independently.
     static func handleListInsertion(
         textView: NSTextView,
         affectedCharRange: NSRange,
         replacementString: String?,
-        codeTokens: [MarkdownToken]? = nil,
+        codeTokens: [MarkdownToken],
         codeBlock: CodeBlockNode? = nil,
         listItem: ListItem? = nil,
         blockquoteLine: BlockquoteLine? = nil
     ) -> Bool {
-        let isInsideCodeBlock = codeTokens.map {
-            MarkdownDetection.isInsideCodeForStructuralInput(
-                location: affectedCharRange.location,
-                codeTokens: $0
-            )
-        }
+        let isInsideCodeBlock = MarkdownDetection.isInsideCodeForStructuralInput(
+            location: affectedCharRange.location,
+            codeTokens: codeTokens
+        )
         return MarkdownLists.handleInsertion(textView: textView, affectedCharRange: affectedCharRange,
                                              replacementString: replacementString, isInsideCodeBlock: isInsideCodeBlock,
                                              codeBlock: codeBlock, listItem: listItem,
@@ -57,19 +54,10 @@ enum MarkdownInputHandler {
         textView: NSTextView,
         affectedCharRange: NSRange,
         replacementString: String?,
-        blockLatexTokens: [MarkdownToken]? = nil
+        blockLatexTokens: [MarkdownToken]
     ) -> Bool {
-        let resolvedTokens: [MarkdownToken]
-        if let blockLatexTokens {
-            resolvedTokens = blockLatexTokens
-        } else {
-            resolvedTokens = MarkdownTokenizer.parseTokensViaAST(
-                in: textView.string,
-                registry: (textView as? NativeTextView)?.configuration.extensionRegistry ?? .empty
-            ).filter { $0.kind == .blockLatex }
-        }
         return handleBlockAutoWrap(textView: textView, affectedCharRange: affectedCharRange,
-                                   replacementString: replacementString, tokens: resolvedTokens)
+                                   replacementString: replacementString, tokens: blockLatexTokens)
     }
 
     /// Ensures image embeds (![[...]]) stay on their own line by automatically inserting newlines.
@@ -77,19 +65,10 @@ enum MarkdownInputHandler {
         textView: NSTextView,
         affectedCharRange: NSRange,
         replacementString: String?,
-        imageEmbedTokens: [MarkdownToken]? = nil
+        imageEmbedTokens: [MarkdownToken]
     ) -> Bool {
-        let resolvedTokens: [MarkdownToken]
-        if let imageEmbedTokens {
-            resolvedTokens = imageEmbedTokens
-        } else {
-            resolvedTokens = MarkdownTokenizer.parseTokensViaAST(
-                in: textView.string,
-                registry: (textView as? NativeTextView)?.configuration.extensionRegistry ?? .empty
-            ).filter { $0.kind == .imageEmbed }
-        }
         return handleBlockAutoWrap(textView: textView, affectedCharRange: affectedCharRange,
-                                   replacementString: replacementString, tokens: resolvedTokens)
+                                   replacementString: replacementString, tokens: imageEmbedTokens)
     }
 
     /// Shared auto-wrap logic: ensures a block-level token stays on its own line.

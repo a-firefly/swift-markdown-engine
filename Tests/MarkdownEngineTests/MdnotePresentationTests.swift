@@ -969,8 +969,11 @@ struct MdnotePresentationTests {
 }
 
 private struct FixedImageProvider: EmbeddedImageProvider, @unchecked Sendable {
-    func image(for reference: EmbeddedImageRequest) -> NSImage? {
-        NSImage(size: NSSize(width: 640, height: 400))
+    func state(for reference: EmbeddedImageRequest) -> MarkdownImageState {
+        .ready(
+            image: NSImage(size: NSSize(width: 640, height: 400)),
+            revision: 1
+        )
     }
 
     func fingerprint() -> AnyHashable { 1 }

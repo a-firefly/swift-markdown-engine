@@ -11,7 +11,7 @@ import Foundation
 import Testing
 @testable import MarkdownEngine
 
-@Suite("Phase A — list parsing")
+@Suite("List parsing")
 struct ListParsingTests {
 
     private func items(_ text: String) -> [ListItem]? {

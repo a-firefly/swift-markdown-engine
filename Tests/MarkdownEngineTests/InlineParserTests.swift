@@ -2,15 +2,14 @@
 //  InlineParserTests.swift
 //  MarkdownEngineTests
 //
-//  Phase 2 — test-first specification of the inline parser. Ranges are
-//  relative to the parsed string.
+//  Inline parser checks. Ranges are relative to the parsed string.
 //
 
 import Foundation
 import Testing
 @testable import MarkdownEngine
 
-@Suite("Phase 2 — inline parser")
+@Suite("Inline parser")
 struct InlineParserTests {
 
     private func r(_ location: Int, _ length: Int) -> NSRange {

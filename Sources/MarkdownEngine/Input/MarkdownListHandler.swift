@@ -110,8 +110,8 @@ struct MarkdownLists {
         }
     }
 
-    /// Historical visual-depth calculation used by upstream list layout.
-    /// Source writeback uses `ListIndentPolicy` separately.
+    /// Visual-depth calculation used by list layout. Source writeback uses
+    /// `ListIndentPolicy` separately.
     static func indentLevel(from leadingWhitespace: String) -> Int {
         let tabs = leadingWhitespace.filter { $0 == "\t" }.count
         let spaces = leadingWhitespace.filter { $0 == " " }.count
@@ -196,35 +196,15 @@ struct MarkdownLists {
         return pasted.replacingOccurrences(of: "\n", with: "\n" + prefix)
     }
 
-    /// Compatibility entry point for direct callers. Production paste paths
-    /// pass the coordinator's cached semantic line and avoid reparsing.
-    static func blockquoteContinuedPaste(
-        _ pasted: String,
-        at location: Int,
-        in document: String
-    ) -> String {
-        guard pasted.contains("\n") else { return pasted }
-        let ns = document as NSString
-        guard location >= 0, location <= ns.length else { return pasted }
-        let lineRange = ns.lineRange(for: NSRange(location: location, length: 0))
-        let line = DocumentAST.parse(document).compactMap { block -> BlockquoteLine? in
-            guard case .blockquote(_, let lines, _) = block else { return nil }
-            return lines.first { $0.range.location == lineRange.location }
-        }.first
-        return blockquoteContinuedPaste(pasted, line: line, in: ns)
-    }
-
     // MARK: - Input Handling
 
     /// `isInsideCodeBlock` is the caller's pre-parsed answer for
-    /// `affectedCharRange.location` (the coordinator derives it from the
-    /// keystroke's existing parse). `nil` — direct callers without a parse —
-    /// falls back to deriving it here, which walks the whole document.
+    /// `affectedCharRange.location`.
     static func handleInsertion(
         textView: NSTextView,
         affectedCharRange: NSRange,
         replacementString: String?,
-        isInsideCodeBlock: Bool? = nil,
+        isInsideCodeBlock: Bool,
         codeBlock: CodeBlockNode? = nil,
         listItem: ListItem? = nil,
         blockquoteLine: BlockquoteLine? = nil
@@ -250,19 +230,7 @@ struct MarkdownLists {
             return false
         }
 
-        let isInCodeBlock = isInsideCodeBlock ?? (
-            textView.string.contains("`")
-                ? MarkdownDetection.isInsideCodeForStructuralInput(
-                    location: affectedCharRange.location,
-                    codeTokens: MarkdownTokenizer.parseTokensViaAST(
-                        in: textView.string,
-                        registry: activeConfig.extensionRegistry
-                    ).filter { $0.kind == .codeBlock || $0.kind == .inlineCode }
-                )
-                : false
-        )
-
-        if replacementString == ">" && affectedCharRange.length == 0 && !isInCodeBlock {
+        if replacementString == ">" && affectedCharRange.length == 0 && !isInsideCodeBlock {
             let insertionLocation = affectedCharRange.location
             guard insertionLocation > 0 else { return true }
             let nsText = textView.string as NSString
@@ -311,7 +279,7 @@ struct MarkdownLists {
         }
 
         // TAB: indent list items (skip in code blocks)
-        if replacementString == "\t" && !isInCodeBlock {
+        if replacementString == "\t" && !isInsideCodeBlock {
             guard listsEnabled else { return true }
             guard let listItem,
                   let source = sourceListItem(
@@ -359,7 +327,7 @@ struct MarkdownLists {
             }
 
             // Skip structural continuation in code blocks.
-            guard !isInCodeBlock else { return true }
+            guard !isInsideCodeBlock else { return true }
 
             // Blockquote continuation consumes the current AST line ranges.
             if activeConfig.blockquote.helpersEnabled,
@@ -418,8 +386,8 @@ struct MarkdownLists {
         return true
     }
 
-    /// Preserve the historical completion contract (`^```\w*$`) while using
-    /// AST ranges instead of a line regex and a whole-document fence census.
+    /// Accept only a three-backtick fence followed by an alphanumeric or
+    /// underscore language identifier.
     private static func isSimpleFenceInfo(_ node: CodeBlockNode, in text: NSString) -> Bool {
         guard let info = node.infoRange else {
             return NSMaxRange(node.openingMarkerRange) == openingLineContentEnd(node, in: text)

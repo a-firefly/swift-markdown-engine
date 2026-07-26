@@ -2,9 +2,8 @@
 //  TableCellTests.swift
 //  MarkdownEngineTests
 //
-//  Table cells reuse the shared `InlineParser` (one parser, one truth) instead
-//  of a separate regex re-implementation — so a cell formats identically to
-//  body text, including nested emphasis the old per-cell regexes could not do.
+//  Table cells use the shared `InlineParser`, so they format identically to
+//  body text, including recursively nested emphasis.
 //
 
 import AppKit
@@ -72,10 +71,7 @@ struct TableCellTests {
         #expect(traits(cell("h", header: true), "h").contains(.bold))
     }
 
-    /// The headline win: the old per-cell regex `\*\*([^*]+)\*\*` cannot match
-    /// emphasis nested inside emphasis (the `[^*]+` stops at the inner `*`), so
-    /// `**a *b* c**` left `a`/`c` unbolded. The shared InlineParser composes to
-    /// any depth.
+    /// Nested emphasis composes recursively inside a table cell.
     @Test func nestedEmphasisComposesToAnyDepth() {
         let s = cell("**a *b* c**")
         #expect(traits(s, "a").contains(.bold))

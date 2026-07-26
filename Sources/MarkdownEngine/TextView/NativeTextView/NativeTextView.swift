@@ -63,8 +63,8 @@ final class NativeTextView: NSTextView {
             (delegate as? NativeTextViewCoordinator)?.activeTokenMemo = nil
         }
     }
-    /// Double-click explicitly enters source editing and must bypass the
-    /// legacy image-embed behavior that auto-selects its content once.
+    /// Double-click explicitly enters source editing and bypasses the
+    /// single-click block selection step.
     var suppressImageContentAutoSelectionOnce = false
 
     // MARK: Caret-workaround state

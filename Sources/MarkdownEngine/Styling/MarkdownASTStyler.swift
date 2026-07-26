@@ -2,19 +2,11 @@
 //  MarkdownASTStyler.swift
 //  MarkdownEngine
 //
-//  Phase 2.5 — the AST-native styler. Walks the document AST and emits
-//  [StyledRange], COMPOSING attributes on descent: a heading sets a large bold
+//  Walks the document AST and emits [StyledRange], composing attributes on
+//  descent: a heading sets a large bold
 //  font, descending into bold adds the bold trait (keeping the size), into
 //  italic adds italic — so nested/combined inline styles stack instead of
-//  overwriting each other (the flaw in the flat 18-pass styler, e.g. the
-//  shrinking bold in `# **n*o*des**`).
-//
-//  Built incrementally behind the existing styler; not wired until complete
-//  and visually verified. Covered so far: heading/paragraph/blockquote blocks;
-//  inline emphasis (font composition), strikethrough, inline code, markdown
-//  links, wiki links. Still TODO: images, image embeds, inline LaTeX, escapes,
-//  autolinks, marker-shrinking, paragraph styles, code/table/latex blocks,
-//  bullets, task checkboxes, horizontal rules.
+//  overwriting each other.
 //
 
 import AppKit
@@ -85,16 +77,15 @@ enum MarkdownASTStyler {
         }
         shrinkInactiveMarkers(in: blocks, ctx: ctx, into: &attrs)
 
-        // Text/regex passes (AST-agnostic); AST code ranges drive the "skip inside code" checks.
+        // Plain URL detection is a text enrichment rather than Markdown
+        // recognition. AST ranges prevent it from overlapping code or links.
         let codeRanges = collectCodeRanges(in: blocks)
-        let checkboxRanges = collectCheckboxRanges(in: blocks)
         let linkRanges = collectLinkRanges(in: blocks)
         styleAutoLinks(ctx: ctx, codeRanges: codeRanges, linkRanges: linkRanges, into: &attrs)
-        styleIncompleteLinkBrackets(ctx: ctx, codeRanges: codeRanges, checkboxRanges: checkboxRanges, into: &attrs)
         return attrs
     }
 
-    // MARK: - Text/regex-based passes (ported 1:1, AST-agnostic)
+    // MARK: - Text enrichments
 
     private static func collectCodeRanges(in blocks: [BlockNode]) -> [NSRange] {
         var ranges: [NSRange] = []
@@ -164,21 +155,6 @@ enum MarkdownASTStyler {
         return ranges
     }
 
-    /// Checkbox boxes (`[ ]`/`[x]`), excluded so the incomplete-link pass doesn't repaint their brackets.
-    private static func collectCheckboxRanges(in blocks: [BlockNode]) -> [NSRange] {
-        var ranges: [NSRange] = []
-        for block in blocks {
-            if case .list(_, let items) = block {
-                for item in items where item.checkbox != nil { ranges.append(item.checkbox!) }
-            }
-        }
-        return ranges
-    }
-
-    private static func regex(_ pattern: String, _ anchored: Bool = true) -> NSRegularExpression? {
-        try? NSRegularExpression(pattern: pattern, options: anchored ? [.anchorsMatchLines] : [])
-    }
-
     /// Tag a thematic-break line for a full-width rule (AST-driven); suppressed while the caret edits it.
     private static func styleThematicBreak(
         _ node: ThematicBreakNode,
@@ -195,8 +171,8 @@ enum MarkdownASTStyler {
             paragraph.maximumLineHeight = lineHeight
             attrs.append((node.range, [.paragraphStyle: paragraph]))
         } else if !isActive {
-            // Preserve the upstream inactive-rule geometry; active source
-            // markers historically inherit the surrounding base paragraph.
+            // Preserve inactive-rule geometry; active source markers inherit
+            // the surrounding base paragraph.
             attrs.append((node.range, [
                 .paragraphStyle: NSMutableParagraphStyle(),
             ]))
@@ -300,9 +276,8 @@ enum MarkdownASTStyler {
             ? ctx.config.lists.orderedIndentation
             : ctx.config.lists.unorderedIndentation
         if case .sourceWhitespace(let minimumSpaces) = paragraphIndentation {
-            // mdnote compatibility: source-indented list items keep their
-            // literal leading whitespace; top-level items receive a minimum
-            // visual inset without rewriting their Markdown source.
+            // The source-whitespace policy keeps literal indentation; top-level
+            // items receive a visual inset without rewriting Markdown.
             let visualWhitespace = ws.isEmpty
                 ? String(repeating: " ", count: max(0, minimumSpaces))
                 : ws
@@ -415,26 +390,6 @@ enum MarkdownASTStyler {
         }
     }
 
-    private static func styleIncompleteLinkBrackets(ctx: Ctx, codeRanges: [NSRange], checkboxRanges: [NSRange], into attrs: inout [StyledRange]) {
-        let patterns = [#"\[\]"#, #"\[\[\]\]"#, #"\[[^\]\r\n]*$"#, #"\[[^\]\r\n]+\](?!\()"#,
-                        #"\[[^\]\r\n]+\]\([^)\r\n]*$"#, #"\[[^\]\r\n]+\]\(\)"#]
-        let muted = ctx.theme.mutedText
-        let faded = ctx.theme.incompleteLink.withAlphaComponent(ctx.config.link.incompleteLinkAlpha)
-        for pattern in patterns {
-            guard let re = regex(pattern, false) else { continue }
-            for scan in ctx.scanRanges {
-              for m in re.matches(in: ctx.text, options: [], range: scan)
-                  where !isInCode(m.range, codeRanges) && !isInCode(m.range, checkboxRanges) {
-                for (i, ch) in ctx.ns.substring(with: m.range).enumerated() {
-                    let r = NSRange(location: m.range.location + i, length: 1)
-                    let isBracket = ch == "[" || ch == "]" || ch == "(" || ch == ")"
-                    attrs.append((r, [.foregroundColor: isBracket ? muted : faded]))
-                }
-              }
-            }
-        }
-    }
-
     /// Shared inputs threaded through the walk.
     private struct Ctx {
         let ns: NSString
@@ -471,7 +426,7 @@ enum MarkdownASTStyler {
             guard let scopedRanges else { return true }
             return scopedRanges.contains { NSIntersectionRange($0, r).length > 0 }
         }
-        /// Ranges the regex/text passes scan (edited paragraphs, or whole doc).
+        /// Ranges the text enrichment passes scan (edited paragraphs, or whole doc).
         var scanRanges: [NSRange] { scopedRanges ?? [fullRange] }
     }
 
@@ -536,7 +491,7 @@ enum MarkdownASTStyler {
         case .ext(let node):
             styleExtensionBlock(node, font: font, ctx: ctx, into: &attrs)
         case .blockLatex, .table, .blank:
-            break   // NSImage rendering ported next
+            break   // Dedicated rendering passes handle these blocks.
         }
     }
 
@@ -719,7 +674,7 @@ enum MarkdownASTStyler {
                 styleWikiLink(range: range, name: name, markers: markers, ctx: ctx, into: &attrs)
 
             case .image, .imageEmbed, .inlineLatex, .escape:
-                break   // ported in later increments
+                break   // Dedicated rendering passes handle these nodes.
             }
         }
     }

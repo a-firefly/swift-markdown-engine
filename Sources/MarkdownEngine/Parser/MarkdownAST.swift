@@ -2,11 +2,10 @@
 //  MarkdownAST.swift
 //  MarkdownEngine
 //
-//  Phase 2.5 foundation: the semantic document AST. Combines the block-structure
-//  pass (BlockParser) with the inline pass (InlineParser) into one tree of
+//  Semantic document AST. Combines the block-structure pass (BlockParser)
+//  with the inline pass (InlineParser) into one tree of
 //  `BlockNode`s, each inline-bearing block carrying its parsed inline children
-//  in absolute document coordinates. The AST-native styler (next increments)
-//  walks this tree instead of consuming flat tokens.
+//  in absolute document coordinates.
 //
 
 import Foundation

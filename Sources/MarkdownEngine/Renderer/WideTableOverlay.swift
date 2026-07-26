@@ -11,7 +11,7 @@ import AppKit
 
 // MARK: - Faint scroller
 
-/// Legacy scroller with a fainter knob.
+/// AppKit legacy-style scroller with a fainter knob.
 final class SubtleScroller: NSScroller {
     override func drawKnobSlot(in slot: NSRect, highlight: Bool) {
         // Transparent track — only the knob is drawn.
@@ -67,7 +67,7 @@ final class WideTableOverlay: NSScrollView {
         autohidesScrollers = true
         borderType = .noBorder
         drawsBackground = false
-        // Legacy scroller, fainter knob (see SubtleScroller).
+        // AppKit legacy style keeps the compact track used by SubtleScroller.
         scrollerStyle = .legacy
         let subtleScroller = SubtleScroller()
         subtleScroller.scrollerStyle = .legacy

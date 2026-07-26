@@ -166,7 +166,7 @@ public struct MdnoteMetrics: Sendable {
     public static let `default` = MdnoteMetrics()
 }
 
-/// mdnote 首批迁移所需的编辑行为。后续输入能力继续在此扩展，而不是散落到应用层。
+/// mdnote 的编辑行为集中配置，避免策略散落到应用层。
 public struct MdnoteBehavior: Sendable {
     public var hiddenMarkerFontSize: CGFloat
     public var inlineCodeMarkerAlpha: CGFloat

@@ -38,7 +38,7 @@ public final class NativeTextViewCoordinator: NSObject, NSTextViewDelegate {
     var fontSize: CGFloat
     var configuration: MarkdownEditorConfiguration = .default {
         didSet {
-            subscribeToBusNotifications(replacing: oldValue.services.bus)
+            subscribeToBusNotifications()
             subscribeToAppearanceNotification()
             subscribeToImageStateNotification()
             // Precompiled registry for the per-keystroke parse path — deriving
@@ -344,9 +344,8 @@ public final class NativeTextViewCoordinator: NSObject, NSTextViewDelegate {
     }
 
     /// Subscribe to whichever bus notification names the current configuration
-    /// supplies. Removes any previous subscriptions first so that swapping
-    /// configurations at runtime doesn't double-fire handlers.
-    private func subscribeToBusNotifications(replacing previous: MarkdownEditorBus) {
+    /// supplies. Existing subscriptions are removed before reconfiguration.
+    private func subscribeToBusNotifications() {
         busObservers.forEach(NotificationCenter.default.removeObserver(_:))
         busObservers.removeAll(keepingCapacity: true)
 
@@ -416,11 +415,6 @@ public final class NativeTextViewCoordinator: NSObject, NSTextViewDelegate {
         if let name = bus.applyImageRequest {
             busObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
                 self?.handleImageNotification(notification)
-            })
-        }
-        if let name = bus.findScrollToRange {
-            busObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] notification in
-                self?.handleFindScrollToRange(notification)
             })
         }
         if let name = bus.findClearHighlights {

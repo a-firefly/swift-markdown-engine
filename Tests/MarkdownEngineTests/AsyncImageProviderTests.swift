@@ -4,21 +4,6 @@ import Testing
 
 @Suite("Asynchronous embedded image provider")
 struct AsyncImageProviderTests {
-    @Test("Legacy synchronous providers bridge to a ready state")
-    func bridgesLegacyProvider() {
-        let provider = LegacyImageProvider()
-
-        guard case .ready(let image, let revision) = provider.state(
-            for: EmbeddedImageRequest(name: "image.png")
-        ) else {
-            Issue.record("Expected the legacy image to bridge to ready")
-            return
-        }
-        #expect(image.size == NSSize(width: 20, height: 10))
-        #expect(revision == AnyHashable(7))
-        #expect(provider.imageStateDidChangeNotification == nil)
-    }
-
     @Test("An idle Markdown image asks its provider to start loading")
     func idleImageStartsRequest() {
         let provider = RecordingAsyncImageProvider()
@@ -114,14 +99,6 @@ struct AsyncImageProviderTests {
     }
 }
 
-private struct LegacyImageProvider: EmbeddedImageProvider, @unchecked Sendable {
-    func image(for reference: EmbeddedImageRequest) -> NSImage? {
-        NSImage(size: NSSize(width: 20, height: 10))
-    }
-
-    func fingerprint() -> AnyHashable { 7 }
-}
-
 private final class RecordingAsyncImageProvider: EmbeddedImageProvider, @unchecked Sendable {
     private let lock = NSLock()
     private var names: [String] = []
@@ -129,8 +106,6 @@ private final class RecordingAsyncImageProvider: EmbeddedImageProvider, @uncheck
     var requestedNames: [String] {
         lock.withLock { names }
     }
-
-    func image(for reference: EmbeddedImageRequest) -> NSImage? { nil }
 
     func state(for reference: EmbeddedImageRequest) -> MarkdownImageState {
         .idle
@@ -144,8 +119,6 @@ private final class RecordingAsyncImageProvider: EmbeddedImageProvider, @uncheck
 }
 
 private struct FailedAsyncImageProvider: EmbeddedImageProvider {
-    func image(for reference: EmbeddedImageRequest) -> NSImage? { nil }
-
     func state(for reference: EmbeddedImageRequest) -> MarkdownImageState {
         .failed(MarkdownImageFailure(
             code: "notFound",
@@ -157,8 +130,6 @@ private struct FailedAsyncImageProvider: EmbeddedImageProvider {
 }
 
 private struct BlockedAsyncImageProvider: EmbeddedImageProvider {
-    func image(for reference: EmbeddedImageRequest) -> NSImage? { nil }
-
     func state(for reference: EmbeddedImageRequest) -> MarkdownImageState {
         .blocked(.insecureTransport)
     }
@@ -266,8 +237,6 @@ private final class LifecycleImageProvider: EmbeddedImageProvider, @unchecked Se
     var cancelledNames: [String] {
         lock.withLock { cancellations }
     }
-
-    func image(for reference: EmbeddedImageRequest) -> NSImage? { nil }
 
     func state(for reference: EmbeddedImageRequest) -> MarkdownImageState {
         lock.withLock {
@@ -389,10 +358,6 @@ private final class MutableImageStateProvider: EmbeddedImageProvider, @unchecked
     let notificationName = Notification.Name(
         "MarkdownEngineTests.mutable-image-state.\(UUID().uuidString)"
     )
-
-    func image(for reference: EmbeddedImageRequest) -> NSImage? {
-        lock.withLock { image }
-    }
 
     func state(for reference: EmbeddedImageRequest) -> MarkdownImageState {
         lock.withLock {

@@ -47,8 +47,7 @@ public struct CodeBlockButton: View {
     public let topInset: CGFloat
     /// Horizontal inset from the code block's trailing edge, in points.
     /// Positive values keep the button inside the code block; negative
-    /// values let it overflow into a parent's gutter (the legacy Nodes
-    /// look).
+    /// values let it overflow into a parent's gutter.
     public let trailingInset: CGFloat
     /// Closure invoked when the user clicks the button.
     public let onCopy: () -> Void

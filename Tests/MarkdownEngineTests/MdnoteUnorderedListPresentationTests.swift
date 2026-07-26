@@ -111,7 +111,7 @@ struct MdnoteUnorderedListPresentationTests {
     }
 
     @Test("upstream list defaults retain level-based geometry")
-    func upstreamDefaultsRemainCompatible() throws {
+    func upstreamDefaultsRemainAvailable() throws {
         let font = NSFont(name: fontName, size: 15) ?? .systemFont(ofSize: 15)
         let presentation = MarkdownPresentationResolver.resolve(
             text: "- item",

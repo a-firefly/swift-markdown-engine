@@ -137,7 +137,7 @@ struct MdnoteCodeBlockTests {
         #expect(textView.selectedRange() == NSRange(location: 9, length: 0))
     }
 
-    @Test("upstream code style keeps historical natural metrics and highlighter colors")
+    @Test("default code style uses natural metrics and highlighter colors")
     func upstreamDefaults() {
         let style = MarkdownEditorConfiguration.default.codeBlock
 

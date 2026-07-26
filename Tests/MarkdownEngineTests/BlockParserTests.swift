@@ -2,15 +2,14 @@
 //  BlockParserTests.swift
 //  MarkdownEngineTests
 //
-//  Phase 1 — test-first specification of the block-structure pass. Each test
-//  pins an exact, tiling block decomposition (every UTF-16 unit covered once).
+//  Exact block-structure checks. Every UTF-16 unit must belong to one block.
 //
 
 import Foundation
 import Testing
 @testable import MarkdownEngine
 
-@Suite("Phase 1 — block parser")
+@Suite("Block parser")
 struct BlockParserTests {
 
     private func b(_ kind: BlockKind, _ location: Int, _ length: Int) -> Block {

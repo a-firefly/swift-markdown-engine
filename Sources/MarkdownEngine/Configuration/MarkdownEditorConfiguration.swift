@@ -6,11 +6,9 @@
 //
 //  Centralized configuration for the Markdown editor engine.
 //
-//  This struct exposes every spacing, sizing, and behavior knob that is
-//  shared across the engine. The defaults reproduce the historical
-//  Nodes-app behavior, so passing `.default` keeps existing rendering
-//  pixel-identical. Embedders that want a different look-and-feel can
-//  override individual fields without forking the engine.
+//  This struct exposes the spacing, sizing, and behavior policies shared
+//  across the engine. Embedders can override individual fields without
+//  forking the engine.
 //
 
 import AppKit
@@ -22,8 +20,7 @@ import Foundation
 ///
 /// The struct is deliberately flat-with-nested-groups: top level holds
 /// orthogonal feature areas (markers, code blocks, lists, …), each group
-/// owns the values that belong together. Default values are the production
-/// defaults used by the Nodes app and have been chosen empirically.
+/// owns the values that belong together.
 public struct MarkdownEditorConfiguration: Sendable {
 
     public var theme: MarkdownEditorTheme
@@ -54,7 +51,7 @@ public struct MarkdownEditorConfiguration: Sendable {
     /// How the editor resolves its own height.
     ///
     /// - `.scrolls` (default): the editor scrolls internally within whatever
-    ///   height SwiftUI gives it. This is the historical behavior.
+    ///   height SwiftUI gives it.
     /// - `.fitsContent`: the editor grows to fit its content and reports that
     ///   height to SwiftUI, so an enclosing `ScrollView` scrolls the page
     ///   instead of a nested internal scroller. The editor re-reports its
@@ -253,8 +250,8 @@ public struct CodeBlockStyle: Sendable {
     public var fontSize: CGFloat?
     /// Optional fixed line height. `nil` preserves the code font's natural metrics.
     public var lineHeight: CGFloat?
-    /// Optional semantic colors. `nil` preserves the syntax highlighter's
-    /// historical background and the editor's normal foreground color.
+    /// Optional semantic colors. `nil` uses the syntax highlighter's
+    /// background and the editor's normal foreground color.
     public var foregroundColor: NSColor?
     public var backgroundColor: NSColor?
     /// Vertical paragraph spacing applied above and below the code block.
@@ -296,7 +293,7 @@ public struct InlineCodeStyle: Sendable {
     /// Optional inline-code text color. nil preserves the surrounding color.
     public var foregroundColor: NSColor?
     /// Optional inline-code background. nil uses the syntax highlighter's
-    /// historical code background.
+    /// code background.
     public var backgroundColor: NSColor?
 
     public init(
@@ -324,9 +321,6 @@ public enum ListParagraphIndentation: Sendable, Equatable {
     /// the specified minimum visual space without changing its Markdown.
     case sourceWhitespace(minimumSpaces: Int)
 }
-
-/// Compatibility name retained for existing unordered-list configuration.
-public typealias UnorderedListIndentation = ListParagraphIndentation
 
 /// Controls which AST list items are presented and edited as task items.
 public enum TaskListMarkerPolicy: Sendable, Equatable {
@@ -455,8 +449,7 @@ public struct ListStyle: Sendable {
 
 // MARK: - Headings
 
-/// Per-level heading metrics. Defaults follow the historical Nodes ratios,
-/// which are loosely based on browser default heading sizes.
+/// Per-level heading metrics. Defaults loosely follow browser heading sizes.
 public struct HeadingStyle: Sendable {
     /// Font-size multiplier per heading level (1...6).
     public var fontMultipliers: [CGFloat]
@@ -582,11 +575,11 @@ public struct InlineLatexStyle: Sendable {
 // MARK: - Horizontal rule
 
 public struct HorizontalRuleStyle: Sendable {
-    /// Optional stroke color. nil preserves the historical decoration color.
+    /// Optional stroke color. nil uses the theme decoration color.
     public var color: NSColor?
     /// Optional source-marker color while the caret edits the rule.
     public var markerColor: NSColor?
-    /// Optional fixed line height. nil preserves the historical natural height.
+    /// Optional fixed line height. nil uses the natural height.
     public var lineHeight: CGFloat?
     /// Thickness of the rendered rule.
     public var thickness: CGFloat
@@ -627,7 +620,7 @@ public struct BlockquoteStyle: Sendable {
     public var lineHeight: CGFloat?
     /// Optional quote-content color. nil falls back to theme.mutedText.
     public var textColor: NSColor?
-    /// Optional bar color. nil preserves the historical muted 50% color.
+    /// Optional bar color. nil uses the theme's muted color at 50% opacity.
     public var barColor: NSColor?
     /// Whether quoted prose inherits an italic base font.
     public var italicizesText: Bool
@@ -711,20 +704,14 @@ public struct LinkStyle: Sendable {
     public var activeDestinationFontSize: CGFloat?
     /// Whether an inactive, clickable link label is underlined.
     public var underlinesInactiveLinks: Bool
-    /// Foreground alpha applied to "incomplete" link content (e.g. `[text]`
-    /// without a target).
-    public var incompleteLinkAlpha: CGFloat
-
     public init(
         activeLinkAlpha: CGFloat = 0.55,
         activeDestinationFontSize: CGFloat? = nil,
-        underlinesInactiveLinks: Bool = true,
-        incompleteLinkAlpha: CGFloat = 0.7
+        underlinesInactiveLinks: Bool = true
     ) {
         self.activeLinkAlpha = activeLinkAlpha
         self.activeDestinationFontSize = activeDestinationFontSize
         self.underlinesInactiveLinks = underlinesInactiveLinks
-        self.incompleteLinkAlpha = incompleteLinkAlpha
     }
 
     public static let `default` = LinkStyle()
@@ -916,7 +903,7 @@ extension MarkdownEditorConfiguration {
     /// forgoes TextKit-2 viewport virtualization.
     public enum HeightBehavior: Sendable {
         /// The editor scrolls internally within the height SwiftUI gives it.
-        /// This is the historical behavior and the default.
+        /// This is the default behavior.
         case scrolls
 
         /// The editor grows to fit its content and reports that height back to

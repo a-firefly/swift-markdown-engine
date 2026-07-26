@@ -2,34 +2,33 @@
 //  ASTPipelineTests.swift
 //  MarkdownEngineTests
 //
-//  Phase 2.5 — end-to-end checks that the full AST pipeline (BlockParser +
-//  InlineParser + adapter) fixes the bugs the characterization latch pinned.
+//  End-to-end checks for the block parser, inline parser, and token projection.
 //
 
 import Foundation
 import Testing
 @testable import MarkdownEngine
 
-@Suite("Phase 2.5 — AST pipeline end-to-end")
+@Suite("AST pipeline end-to-end")
 struct ASTPipelineTests {
 
-    @Test("bug 2: no inline markup tokens inside a fenced code block")
-    func bug2InlineInsideCode() {
+    @Test("fenced code blocks do not emit inline markup tokens")
+    func fencedCodeIsOpaque() {
         let text = "```swift\n*not italic* `not code`\n```\n"
         let tokens = MarkdownTokenizer.parseTokensViaAST(in: text)
         #expect(!tokens.isEmpty)
         #expect(tokens.allSatisfy { $0.kind == .codeBlock })
     }
 
-    @Test("bug 4: a link with balanced parens in the URL is one whole link token")
-    func bug4LinkParens() {
+    @Test("balanced URL parentheses remain inside one link token")
+    func balancedLinkParentheses() {
         let tokens = MarkdownTokenizer.parseTokensViaAST(in: "see [w](a(b)) end")
         let link = tokens.first { $0.kind == .link }
         #expect(link?.range == NSRange(location: 4, length: 9))
     }
 
-    @Test("bug 3: no spurious latex token across code spans")
-    func bug3CrossCodeLatex() {
+    @Test("inline math does not cross code spans")
+    func inlineMathDoesNotCrossCode() {
         let tokens = MarkdownTokenizer.parseTokensViaAST(in: "the `$a` and `$b` vars")
         #expect(!tokens.contains { $0.kind == .inlineLatex })
         #expect(tokens.filter { $0.kind == .inlineCode }.count == 2)

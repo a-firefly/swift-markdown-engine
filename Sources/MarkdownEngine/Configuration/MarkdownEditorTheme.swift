@@ -49,9 +49,6 @@ public struct MarkdownEditorTheme: Sendable {
     /// active and its raw `(destination)` source is visible. nil preserves the
     /// surrounding body color.
     public var linkDestinationText: NSColor?
-    /// Foreground color for incomplete `[text]` patterns (no URL yet).
-    public var incompleteLink: NSColor
-
     // MARK: Find / search highlights
 
     /// Background color used to highlight all matches when the user is
@@ -77,8 +74,7 @@ public struct MarkdownEditorTheme: Sendable {
     // MARK: Strikethrough / decoration
 
     /// Optional foreground color for explicit `~~strikethrough~~` content.
-    /// nil preserves the surrounding text color, matching the historical
-    /// engine behavior.
+    /// nil preserves the surrounding text color.
     public var strikethroughText: NSColor?
     /// Stroke color used for strikethrough decorations
     /// (e.g. completed task list items, horizontal rules).
@@ -99,7 +95,6 @@ public struct MarkdownEditorTheme: Sendable {
         headingMarker: NSColor = .gray,
         link: NSColor = .linkColor,
         linkDestinationText: NSColor? = nil,
-        incompleteLink: NSColor = .systemBlue,
         findMatchHighlight: NSColor = .systemYellow,
         findCurrentMatchHighlight: NSColor = .systemYellow,
         latexLightModeText: NSColor = .black,
@@ -115,7 +110,6 @@ public struct MarkdownEditorTheme: Sendable {
         self.headingMarker = headingMarker
         self.link = link
         self.linkDestinationText = linkDestinationText
-        self.incompleteLink = incompleteLink
         self.findMatchHighlight = findMatchHighlight
         self.findCurrentMatchHighlight = findCurrentMatchHighlight
         self.latexLightModeText = latexLightModeText

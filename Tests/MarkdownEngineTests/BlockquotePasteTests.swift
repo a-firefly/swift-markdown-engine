@@ -16,7 +16,16 @@ import Testing
 struct BlockquotePasteTests {
 
     private func paste(_ text: String, at location: Int, into document: String) -> String {
-        MarkdownLists.blockquoteContinuedPaste(text, at: location, in: document)
+        let ns = document as NSString
+        let line: BlockquoteLine? = {
+            guard location >= 0, location <= ns.length else { return nil }
+            let lineRange = ns.lineRange(for: NSRange(location: location, length: 0))
+            return DocumentAST.parse(document).compactMap { block -> BlockquoteLine? in
+                guard case .blockquote(_, let lines, _) = block else { return nil }
+                return lines.first { $0.range.location == lineRange.location }
+            }.first
+        }()
+        return MarkdownLists.blockquoteContinuedPaste(text, line: line, in: ns)
     }
 
     @Test("every pasted line gets the quote prefix")

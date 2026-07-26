@@ -2,8 +2,8 @@
 //  MarkdownASTStylerTests.swift
 //  MarkdownEngineTests
 //
-//  Phase 2.5b — the AST styler composes nested/combined inline styles instead
-//  of overwriting them (the flat 18-pass styler's flaw).
+//  The AST styler composes nested and combined inline styles on semantic
+//  source ranges.
 //
 
 import AppKit
@@ -11,7 +11,7 @@ import Foundation
 import Testing
 @testable import MarkdownEngine
 
-@Suite("Phase 2.5b — AST styler font composition")
+@Suite("AST styler font composition")
 struct MarkdownASTStylerTests {
 
     private let base: CGFloat = 14
@@ -74,6 +74,20 @@ struct MarkdownASTStylerTests {
         #expect(a?.fontDescriptor.symbolicTraits.contains(.bold) == true)
         #expect(a?.fontDescriptor.symbolicTraits.contains(.italic) == false)
         #expect(b?.fontDescriptor.symbolicTraits.contains([.bold, .italic]) == true)
+    }
+
+    @Test("incomplete link-like text remains ordinary text")
+    func incompleteLinkLikeTextIsNotGuessed() {
+        let text = "[draft]"
+        let attrs = MarkdownASTStyler.styleAttributes(
+            text: text,
+            fontName: fontName,
+            fontSize: base
+        )
+
+        for location in 0..<(text as NSString).length {
+            #expect(color(in: attrs, at: location) == nil)
+        }
     }
 
     /// Code is not prose: fenced blocks and inline `code` spans must carry

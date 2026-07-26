@@ -185,8 +185,11 @@ struct BlockImageInteractionTests {
 }
 
 private struct BlockInteractionImageProvider: EmbeddedImageProvider, @unchecked Sendable {
-    func image(for request: EmbeddedImageRequest) -> NSImage? {
-        NSImage(size: NSSize(width: 640, height: 400))
+    func state(for request: EmbeddedImageRequest) -> MarkdownImageState {
+        .ready(
+            image: NSImage(size: NSSize(width: 640, height: 400)),
+            revision: "block-interaction-image"
+        )
     }
 
     func fingerprint() -> AnyHashable { "block-interaction-image" }

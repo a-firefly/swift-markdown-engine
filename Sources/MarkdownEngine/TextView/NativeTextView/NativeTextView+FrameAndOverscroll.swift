@@ -401,8 +401,8 @@ extension NativeTextView {
             let visibleTop = cv.bounds.origin.y + insetsTop
             let visibleBottom = cv.bounds.origin.y + cv.bounds.height
             // Full-width editors move only enough to expose the caret's whole
-            // line. The reading-column presentation retains its small comfort
-            // margin from the historical custom reveal path.
+            // line. The reading-column presentation adds a small comfort
+            // margin.
             let margin: CGFloat = configuration.readingWidth == nil ? 0 : 24
             if frame.minY < visibleTop || frame.maxY > visibleBottom {
                 // The caret's Y is the sum of the fragment heights above it;

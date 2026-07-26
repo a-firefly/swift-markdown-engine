@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **Breaking**: `EmbeddedImageProvider` now requires the asynchronous
+  `state(for:)` contract directly. The synchronous `image(for:)` bridge was
+  removed.
+- **Breaking**: removed the `UnorderedListIndentation` alias and the
+  source-coordinate `findScrollToRange` bus event. Use
+  `ListParagraphIndentation` and `findQuery`.
+- Structural input helpers now consume the coordinator's cached parse instead
+  of supporting direct-call fallbacks that reparse the whole document.
+- Incomplete link-like text remains ordinary text until it forms an AST link;
+  the independent regular-expression styling pass was removed.
+
 ## [0.10.0] - 2026-07-15
 
 ### Added

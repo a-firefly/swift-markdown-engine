@@ -217,8 +217,6 @@ struct BlockImageContextMenuTests {
 }
 
 private struct FailedContextMenuImageProvider: EmbeddedImageProvider {
-    func image(for reference: EmbeddedImageRequest) -> NSImage? { nil }
-
     func state(for reference: EmbeddedImageRequest) -> MarkdownImageState {
         .failed(MarkdownImageFailure(code: "notFound", message: "加载失败"))
     }
@@ -227,8 +225,6 @@ private struct FailedContextMenuImageProvider: EmbeddedImageProvider {
 }
 
 private struct BlockedContextMenuImageProvider: EmbeddedImageProvider {
-    func image(for reference: EmbeddedImageRequest) -> NSImage? { nil }
-
     func state(for reference: EmbeddedImageRequest) -> MarkdownImageState {
         .blocked(.insecureTransport)
     }

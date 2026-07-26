@@ -7,8 +7,8 @@
 
 // The token namespace. Tokens are produced by `parseTokensViaAST`
 // (`BlockScopedTokenizer`): block structure + block-level tokens come from
-// `BlockParser` + `BlockLevelTokenizer` (hand scanners, no regex), inline
-// tokens from the AST (`InlineParser` → `InlineASTAdapter`). This file keeps
+// `BlockParser` + `BlockLevelTokenizer`, inline tokens from the AST
+// (`InlineParser` → `InlineTokenProjection`). This file keeps
 // only the code-block language helper.
 import Foundation
 

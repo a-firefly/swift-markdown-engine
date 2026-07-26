@@ -75,13 +75,7 @@ public struct NoOpWikiLinkResolver: WikiLinkResolver {
 /// reference and asks the provider for an image. The provider decides
 /// where the image actually lives (filesystem, remote, asset catalog).
 public protocol EmbeddedImageProvider: Sendable {
-    /// Returns an image for the given reference, or `nil` if no image
-    /// is available.
-    func image(for reference: EmbeddedImageRequest) -> NSImage?
-
     /// Returns the provider's current asynchronous state without blocking.
-    /// Legacy synchronous providers receive a default implementation backed
-    /// by ``image(for:)``.
     func state(for reference: EmbeddedImageRequest) -> MarkdownImageState
 
     /// Starts resolving an idle image. Providers must coalesce duplicate
@@ -106,13 +100,6 @@ public protocol EmbeddedImageProvider: Sendable {
 }
 
 public extension EmbeddedImageProvider {
-    func state(for reference: EmbeddedImageRequest) -> MarkdownImageState {
-        guard let image = image(for: reference) else {
-            return .blocked(.unsupportedSource)
-        }
-        return .ready(image: image, revision: fingerprint())
-    }
-
     func request(_ reference: EmbeddedImageRequest, priority: ImageLoadPriority) {}
     func cancel(_ reference: EmbeddedImageRequest) {}
     func loadingMessage(for reference: EmbeddedImageRequest) -> String? { nil }
@@ -171,7 +158,6 @@ public struct EmbeddedImageRequest: Sendable, Equatable {
 /// Default provider that never returns images.
 public struct NoOpEmbeddedImageProvider: EmbeddedImageProvider {
     public init() {}
-    public func image(for reference: EmbeddedImageRequest) -> NSImage? { nil }
     public func state(for reference: EmbeddedImageRequest) -> MarkdownImageState {
         .blocked(.unsupportedSource)
     }
@@ -298,18 +284,13 @@ public struct MarkdownEditorBus: Sendable {
     public var selectionItalicDidChange: Notification.Name?
     /// Posted by the engine after every selection change with `userInfo["isHighlight"] as? Bool`.
     public var selectionHighlightDidChange: Notification.Name?
-    /// Posted by the host UI to scroll an in-document find match into view
-    /// and highlight all matches. Expected `userInfo["range"] as? NSRange`,
-    /// `userInfo["currentIndex"] as? Int`, `userInfo["allRanges"] as? [NSRange]`.
-    public var findScrollToRange: Notification.Name?
     /// Posted by the host UI to clear all in-document find highlights.
     public var findClearHighlights: Notification.Name?
     /// Posted by the host UI to run an in-document find against the engine's OWN displayed
     /// text. Expected `userInfo["query"] as? String`, optional `userInfo["currentIndex"] as? Int`.
     /// The engine matches in DISPLAY coordinates, so highlights land correctly even where the
     /// displayed text differs from the source (e.g. node links rendered shorter than
-    /// `[[Name|UUID]]`, LaTeX, images). Preferred over `findScrollToRange`, which trusts
-    /// host-computed (source-coordinate) ranges.
+    /// `[[Name|UUID]]`, LaTeX, images).
     public var findQuery: Notification.Name?
     /// Posted by the engine in response to `findQuery` with `userInfo["count"] as? Int`
     /// (number of matches in the displayed text), so the host can show "x of y".
@@ -343,7 +324,6 @@ public struct MarkdownEditorBus: Sendable {
         selectionBoldDidChange: Notification.Name? = nil,
         selectionItalicDidChange: Notification.Name? = nil,
         selectionHighlightDidChange: Notification.Name? = nil,
-        findScrollToRange: Notification.Name? = nil,
         findClearHighlights: Notification.Name? = nil,
         findQuery: Notification.Name? = nil,
         findResults: Notification.Name? = nil,
@@ -366,7 +346,6 @@ public struct MarkdownEditorBus: Sendable {
         self.selectionBoldDidChange = selectionBoldDidChange
         self.selectionItalicDidChange = selectionItalicDidChange
         self.selectionHighlightDidChange = selectionHighlightDidChange
-        self.findScrollToRange = findScrollToRange
         self.findClearHighlights = findClearHighlights
         self.findQuery = findQuery
         self.findResults = findResults
