@@ -706,7 +706,16 @@ extension NativeTextViewWrapper.Coordinator {
             tv.breakUndoCoalescing()
             tv.replaceCharacters(in: range, with: insertion)
             tv.didChangeText()
-            tv.setSelectedRange(NSRange(location: range.location + insertion.count, length: 0))
+            let requestedCursorOffset = notification?
+                .userInfo?["cursorOffset"] as? Int
+            let markdownOffset = min(
+                max(requestedCursorOffset ?? markdown.utf16.count, 0),
+                markdown.utf16.count
+            )
+            tv.setSelectedRange(NSRange(
+                location: range.location + prefix.utf16.count + markdownOffset,
+                length: 0
+            ))
             tv.undoManager?.setActionName("Insert Image")
             tv.breakUndoCoalescing()
             DispatchQueue.main.async { self.text = tv.string }

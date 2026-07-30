@@ -402,4 +402,24 @@ struct FormattingActionTests {
         }
         #expect(tv.string == "text")
     }
+
+    @Test func imageAcceptsCursorOffsetInsideTemplate() {
+        let tv = apply(
+            initialText: "text",
+            selection: NSRange(location: 4, length: 0)
+        ) { coord in
+            coord.documentId = "note-1"
+            let note = Notification(
+                name: .init("test"),
+                userInfo: [
+                    "documentID": "note-1",
+                    "markdown": "![]()",
+                    "cursorOffset": 4,
+                ]
+            )
+            coord.didMarkdownImage(note)
+        }
+        #expect(tv.string == "text\n![]()")
+        #expect(tv.selectedRange() == NSRange(location: 9, length: 0))
+    }
 }
