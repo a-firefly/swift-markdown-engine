@@ -19,16 +19,72 @@ extension NativeTextViewCoordinator {
     private func semanticListItem(
         at location: Int,
         in text: NSString,
-        parsed: ParsedDocument
+        parsed: ParsedDocument,
+        includingContinuation: Bool = false
     ) -> ListItem? {
         guard text.length > 0 else { return nil }
         let safeLocation = min(max(location, 0), text.length)
         let lineRange = text.lineRange(for: NSRange(location: safeLocation, length: 0))
-        guard lineRange.length > 0,
-              parsed.blocks.contains(where: { block in
-                  block.kind == .list && NSLocationInRange(lineRange.location, block.range)
-              }) else { return nil }
-        return DocumentAST.listItem(in: lineRange, text: text)
+        guard lineRange.length > 0 else { return nil }
+        if parsed.blocks.contains(where: { block in
+            block.kind == .list && NSLocationInRange(lineRange.location, block.range)
+        }) {
+            return DocumentAST.listItem(in: lineRange, text: text)
+        }
+        guard includingContinuation else { return nil }
+
+        // A Shift-Enter continuation has no marker on its own physical line.
+        // Resolve it to the nearest preceding list item whose content column
+        // exactly matches this line's whitespace prefix. This remains entirely
+        // source-derived, so reopening a document preserves Enter continuation.
+        let currentPrefix = leadingWhitespace(in: lineRange, text: text)
+        guard !currentPrefix.isEmpty else { return nil }
+        var cursor = lineRange.location
+        while cursor > 0 {
+            let previousLocation = cursor - 1
+            let previousLine = text.lineRange(for: NSRange(
+                location: previousLocation,
+                length: 0
+            ))
+            if parsed.blocks.contains(where: { block in
+                block.kind == .list
+                    && NSLocationInRange(previousLine.location, block.range)
+            }) {
+                let candidate = DocumentAST.listItem(
+                    in: previousLine,
+                    text: text
+                )
+                if MarkdownLists.contentContinuationPrefix(
+                    for: candidate,
+                    in: text,
+                    taskStyle: configuration.lists.taskList
+                ) == currentPrefix {
+                    return candidate
+                }
+                return nil
+            }
+            guard leadingWhitespace(in: previousLine, text: text)
+                == currentPrefix else { return nil }
+            cursor = previousLine.location
+        }
+        return nil
+    }
+
+    private func leadingWhitespace(
+        in lineRange: NSRange,
+        text: NSString
+    ) -> String {
+        var end = lineRange.location
+        let lineEnd = NSMaxRange(lineRange)
+        while end < lineEnd {
+            let character = text.character(at: end)
+            guard character == 0x20 || character == 0x09 else { break }
+            end += 1
+        }
+        return text.substring(with: NSRange(
+            location: lineRange.location,
+            length: end - lineRange.location
+        ))
     }
 
     func semanticBlockquoteLine(
@@ -918,7 +974,12 @@ extension NativeTextViewCoordinator {
             }
 
             let listItem = (replacementString == "\n" || replacementString == "\t")
-                ? semanticListItem(at: affectedCharRange.location, in: preNS, parsed: parsed)
+                ? semanticListItem(
+                    at: affectedCharRange.location,
+                    in: preNS,
+                    parsed: parsed,
+                    includingContinuation: replacementString == "\n"
+                )
                 : nil
             let codeBlock = replacementString == "\n"
                 ? semanticCodeBlock(
@@ -952,6 +1013,25 @@ extension NativeTextViewCoordinator {
         if let nativeTextView = textView as? NativeTextView,
            nativeTextView.handleBlockImageCommand(commandSelector) {
             return true
+        }
+        if MarkdownLists.isContentLineBreakCommand(
+            commandSelector,
+            modifierFlags: (textView as? NativeTextView)?
+                .activeKeyEventModifierFlags
+                ?? NSApp.currentEvent?.modifierFlags
+                ?? []
+        ) {
+            let text = textView.string as NSString
+            let parsed = parsedDocument(for: textView.string)
+            return MarkdownLists.handleContentLineBreakCommand(
+                textView: textView,
+                listItem: semanticListItem(
+                    at: textView.selectedRange().location,
+                    in: text,
+                    parsed: parsed,
+                    includingContinuation: true
+                )
+            )
         }
         if commandSelector == #selector(NSResponder.deleteBackward(_:))
             || commandSelector == #selector(NSResponder.deleteForward(_:)) {

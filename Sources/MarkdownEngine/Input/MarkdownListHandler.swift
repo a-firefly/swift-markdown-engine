@@ -153,6 +153,77 @@ struct MarkdownLists {
         return source.indentation + marker + (source.isTask ? " [ ] " : " ")
     }
 
+    /// Whitespace used by a list item's source-level continuation paragraph.
+    /// Keep literal nesting indentation (including tabs), then fill the marker /
+    /// checkbox width with spaces so the continuation begins at the content
+    /// column without repeating visible list syntax.
+    static func contentContinuationPrefix(
+        for item: ListItem,
+        in text: NSString,
+        taskStyle: TaskListStyle
+    ) -> String? {
+        guard let source = sourceListItem(item, in: text, taskStyle: taskStyle) else {
+            return nil
+        }
+        let indentationLength = source.indentation.utf16.count
+        let syntaxWidth = max(0, source.prefixRange.length - indentationLength)
+        return source.indentation + String(repeating: " ", count: syntaxWidth)
+    }
+
+    /// AppKit does not consistently map Shift-Enter to `insertLineBreak:`:
+    /// some macOS versions keep `insertNewline:` and expose Shift only on the
+    /// current key event. Normalize both routes without consuming modified
+    /// Return commands such as Command-Shift-Return.
+    static func isContentLineBreakCommand(
+        _ commandSelector: Selector,
+        modifierFlags: NSEvent.ModifierFlags
+    ) -> Bool {
+        if commandSelector == #selector(NSResponder.insertLineBreak(_:)) {
+            return true
+        }
+        let relevantModifiers = modifierFlags.intersection([
+            .shift,
+            .control,
+            .option,
+            .command,
+        ])
+        return commandSelector == #selector(NSResponder.insertNewline(_:))
+            && relevantModifiers == .shift
+    }
+
+    /// Handles Shift-Enter inside a semantic list item.
+    /// The explicit whitespace keeps the new physical line in the same Markdown
+    /// item while presenting it as ordinary text aligned with the item body.
+    static func handleContentLineBreakCommand(
+        textView: NSTextView,
+        listItem: ListItem?
+    ) -> Bool {
+        guard let listItem else { return false }
+        let text = textView.string as NSString
+        let taskStyle = (textView as? NativeTextView)?
+            .configuration.lists.taskList ?? .default
+        guard let prefix = contentContinuationPrefix(
+            for: listItem,
+            in: text,
+            taskStyle: taskStyle
+        ) else { return false }
+
+        let range = textView.selectedRange()
+        let insertion = "\n" + prefix
+        textView.breakUndoCoalescing()
+        guard performEdit(textView, replace: range, with: insertion) else {
+            textView.breakUndoCoalescing()
+            return true
+        }
+        textView.setSelectedRange(NSRange(
+            location: range.location + insertion.utf16.count,
+            length: 0
+        ))
+        textView.undoManager?.setActionName("Insert List Continuation")
+        textView.breakUndoCoalescing()
+        return true
+    }
+
     /// Remove the current line's leading marker and put the caret at line start (exit empty block on Enter).
     private static func removeLinePrefixAndExit(
         textView: NSTextView,
@@ -358,7 +429,9 @@ struct MarkdownLists {
                    in: nsText,
                    taskStyle: activeConfig.lists.taskList
                ) {
-                if source.isEmpty {
+                let currentLineStartsItem = currentLineRange.location
+                    == source.semantic.range.location
+                if currentLineStartsItem, source.isEmpty {
                     let taskMarkerPrefix = source.isTask
                         ? [source.indentation + source.marker + " "]
                         : []

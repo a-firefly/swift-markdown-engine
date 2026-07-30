@@ -51,6 +51,10 @@ final class NativeTextView: NSTextView {
     // MARK: Editor wiring
     var onPasteImage: ((NSPasteboard) -> String?)?
     var onDropFiles: (([URL]) -> [String])?
+    /// Modifier flags for the key event currently being interpreted by AppKit.
+    /// `NSApp.currentEvent` is not guaranteed to remain available when the
+    /// text-command delegate is called.
+    var activeKeyEventModifierFlags: NSEvent.ModifierFlags?
     weak var layoutBridge: LayoutBridge?
     var baseFont: NSFont = NSFont.systemFont(ofSize: NSFont.systemFontSize)
     /// Latest AST-projected interaction map, maintained alongside scoped restyles.
@@ -98,6 +102,12 @@ final class NativeTextView: NSTextView {
         if let name = configuration.services.syntaxHighlighter.appearanceDidChangeNotification {
             NotificationCenter.default.post(name: name, object: self)
         }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        activeKeyEventModifierFlags = event.modifierFlags
+        defer { activeKeyEventModifierFlags = nil }
+        super.keyDown(with: event)
     }
 
     // setMarkedText skips textDidChange, so restyle the marked paragraph to apply markdown attrs.

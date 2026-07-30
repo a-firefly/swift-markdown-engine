@@ -69,12 +69,23 @@ enum MarkdownASTStyler {
             wikiLinkID: wikiLinkIDProvider,
             scopedRanges: scopedRanges
         )
-        let blocks = DocumentAST.parse(text, scopedRanges: scopedRanges, precomputedBlocks: precomputedBlocks,
-                                       registry: configuration.extensionRegistry)
+        let structuralBlocks = precomputedBlocks
+            ?? BlockParser.parse(text, registry: configuration.extensionRegistry)
+        let blocks = DocumentAST.parse(
+            text,
+            scopedRanges: scopedRanges,
+            precomputedBlocks: structuralBlocks,
+            registry: configuration.extensionRegistry
+        )
         var attrs: [StyledRange] = []
         for block in blocks where ctx.inScope(block.range) {
             styleBlock(block, font: baseFont, ctx: ctx, into: &attrs)
         }
+        styleListContinuations(
+            in: structuralBlocks,
+            ctx: ctx,
+            into: &attrs
+        )
         shrinkInactiveMarkers(in: blocks, ctx: ctx, into: &attrs)
 
         // Plain URL detection is a text enrichment rather than Markdown
@@ -83,6 +94,123 @@ enum MarkdownASTStyler {
         let linkRanges = collectLinkRanges(in: blocks)
         styleAutoLinks(ctx: ctx, codeRanges: codeRanges, linkRanges: linkRanges, into: &attrs)
         return attrs
+    }
+
+    /// A source-level list continuation is parsed as a following paragraph,
+    /// but visually it belongs to the preceding list item. Preserve its raw
+    /// indentation while shifting the paragraph so its first glyph and soft
+    /// wraps share the owning item's content column.
+    private static func styleListContinuations(
+        in blocks: [Block],
+        ctx: Ctx,
+        into attrs: inout [StyledRange]
+    ) {
+        for block in blocks {
+            guard block.kind == .list,
+                  block.range.length > 0 else { continue }
+            let ownerLocation = max(
+                block.range.location,
+                NSMaxRange(block.range) - 1
+            )
+            let ownerLine = ctx.ns.lineRange(for: NSRange(
+                location: ownerLocation,
+                length: 0
+            ))
+            let owner = DocumentAST.listItem(
+                in: ownerLine,
+                text: ctx.ns
+            )
+            guard let prefix = MarkdownLists.contentContinuationPrefix(
+                for: owner,
+                in: ctx.ns,
+                taskStyle: ctx.config.lists.taskList
+            ),
+                  !prefix.isEmpty else { continue }
+
+            let prefixLength = (prefix as NSString).length
+            var continuationLines: [NSRange] = []
+            var cursor = NSMaxRange(owner.range)
+            while cursor < ctx.ns.length {
+                var line = ctx.ns.lineRange(for: NSRange(
+                    location: cursor,
+                    length: 0
+                ))
+                let nextCursor = NSMaxRange(line)
+                while line.length > 0 {
+                    let last = ctx.ns.character(at: NSMaxRange(line) - 1)
+                    guard last == 0x0A || last == 0x0D else { break }
+                    line.length -= 1
+                }
+                guard line.length >= prefixLength,
+                      ctx.ns.substring(with: NSRange(
+                          location: line.location,
+                          length: prefixLength
+                      )) == prefix,
+                      leadingWhitespaceLength(in: line, text: ctx.ns)
+                          == prefixLength,
+                      isContinuationParagraph(
+                          at: line.location,
+                          in: blocks
+                      ) else { break }
+
+                if ctx.inScope(line) {
+                    continuationLines.append(line)
+                }
+                guard nextCursor > cursor else { break }
+                cursor = nextCursor
+            }
+            guard !continuationLines.isEmpty else { continue }
+
+            var ownerAttributes: [StyledRange] = []
+            styleListItem(owner, ctx: ctx, into: &ownerAttributes)
+            guard let ownerParagraph = ownerAttributes.compactMap({ styledRange in
+                styledRange.attributes[.paragraphStyle] as? NSParagraphStyle
+            }).first else { continue }
+
+            let prefixWidth = (prefix as NSString).size(
+                withAttributes: [.font: ctx.baseFont]
+            ).width
+            for line in continuationLines {
+                let paragraph = ownerParagraph.mutableCopy()
+                    as? NSMutableParagraphStyle
+                    ?? NSMutableParagraphStyle()
+                paragraph.firstLineHeadIndent = max(
+                    0,
+                    ownerParagraph.headIndent - prefixWidth
+                )
+                paragraph.headIndent = ownerParagraph.headIndent
+                attrs.append((line, [.paragraphStyle: paragraph]))
+            }
+        }
+    }
+
+    private static func leadingWhitespaceLength(
+        in range: NSRange,
+        text: NSString
+    ) -> Int {
+        var cursor = range.location
+        let end = NSMaxRange(range)
+        while cursor < end {
+            let character = text.character(at: cursor)
+            guard character == 0x20 || character == 0x09 else { break }
+            cursor += 1
+        }
+        return cursor - range.location
+    }
+
+    private static func isContinuationParagraph(
+        at location: Int,
+        in blocks: [Block]
+    ) -> Bool {
+        guard let block = blocks.first(where: {
+            NSLocationInRange(location, $0.range)
+        }) else { return false }
+        switch block.kind {
+        case .paragraph, .blank:
+            return true
+        default:
+            return false
+        }
     }
 
     // MARK: - Text enrichments
