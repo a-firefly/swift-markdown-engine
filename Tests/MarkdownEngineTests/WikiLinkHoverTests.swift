@@ -139,6 +139,48 @@ struct WikiLinkHoverTests {
         )
     }
 
+    @Test("长文档大量链接 restyle 保持编辑会话状态")
+    func largeDocumentRestylePreservesSessionState() throws {
+        _ = NSApplication.shared
+        let text = (0..<2_000)
+            .map { "第 \($0) 行 [[目标 \($0)]]" }
+            .joined(separator: "\n")
+        let coordinator = makeCoordinator()
+        coordinator.documentId = "wiki-link-scale"
+        coordinator.configuration.services = MarkdownEditorServices(
+            wikiLinks: ScaleResolver()
+        )
+        let textView = NativeTextView(
+            frame: NSRect(x: 0, y: 0, width: 900, height: 700)
+        )
+        textView.string = text
+        let selection = NSRange(location: 120, length: 0)
+        textView.setSelectedRange(selection)
+        textView.bounds.origin.y = 240
+        let undoManager = try #require(
+            coordinator.undoManager(for: textView)
+        )
+        undoManager.groupsByEvent = false
+        undoManager.beginUndoGrouping()
+        undoManager.registerUndo(withTarget: textView) { _ in }
+        undoManager.endUndoGrouping()
+        let clock = ContinuousClock()
+        let startedAt = clock.now
+
+        coordinator.restyleParagraphs(
+            [NSRange(location: 0, length: (text as NSString).length)],
+            in: textView
+        )
+        let elapsed = startedAt.duration(to: clock.now)
+
+        #expect(coordinator.documentId == "wiki-link-scale")
+        #expect(textView.selectedRange() == selection)
+        #expect(textView.bounds.origin.y == 240)
+        #expect(coordinator.undoManager(for: textView) === undoManager)
+        #expect(undoManager.canUndo)
+        #expect(elapsed < .seconds(10))
+    }
+
     private func attributes(
         for text: String,
         id: String? = nil,
@@ -180,6 +222,15 @@ struct WikiLinkHoverTests {
 
         func name(forID id: String) -> String? {
             id == "known-id" ? "Known" : nil
+        }
+    }
+
+    private struct ScaleResolver: WikiLinkResolver {
+        func resolve(
+            displayName: String,
+            range _: NSRange
+        ) -> WikiLinkResolution? {
+            WikiLinkResolution(id: displayName, exists: true)
         }
     }
 }
