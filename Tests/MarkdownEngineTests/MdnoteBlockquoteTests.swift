@@ -243,7 +243,7 @@ struct MdnoteBlockquoteTests {
             fontName: fontName,
             fontSize: styleSheet.metrics.bodyFontSize,
             isWikiLinkActive: .constant(false),
-            onLinkClick: nil,
+            onWikiLinkActivate: nil,
             onInlineSelectionChange: nil
         )
         coordinator.configuration = configuration

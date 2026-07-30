@@ -93,10 +93,9 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
     /// This does not imply consent to change the host's global loading policy.
     public var onLoadImage: ((String) -> Void)?
 
-    /// Fires when the user clicks a `[[Name]]` link. The argument is the
-    /// resolved opaque identifier (or the display name when no resolver
-    /// was supplied).
-    public var onLinkClick: ((String) -> Void)?
+    /// Fires when the user activates a `[[Name]]` link by single click,
+    /// double click, or Command-Return.
+    public var onWikiLinkActivate: ((WikiLinkActivation) -> Void)?
     /// Fires whenever the caret rect inside an active wiki-link changes,
     /// so embedders can position a follow-the-caret UI.
     public var onCaretRectChange: ((CGRect) -> Void)?
@@ -160,7 +159,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         onOpenImage: ((String) -> Void)? = nil,
         onRetryImage: ((String) -> Void)? = nil,
         onLoadImage: ((String) -> Void)? = nil,
-        onLinkClick: ((String) -> Void)? = nil,
+        onWikiLinkActivate: ((WikiLinkActivation) -> Void)? = nil,
         onCaretRectChange: ((CGRect) -> Void)? = nil,
         onBuildContextMenu: ((NSMenu, NSRange) -> NSMenu)? = nil,
         onInlineSelectionChange: ((InlineSelectionState?) -> Void)? = nil,
@@ -188,7 +187,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         self.onOpenImage = onOpenImage
         self.onRetryImage = onRetryImage
         self.onLoadImage = onLoadImage
-        self.onLinkClick = onLinkClick
+        self.onWikiLinkActivate = onWikiLinkActivate
         self.onCaretRectChange = onCaretRectChange
         self.onBuildContextMenu = onBuildContextMenu
         self.onInlineSelectionChange = onInlineSelectionChange
@@ -418,7 +417,9 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         let isNodeSwitch = context.coordinator.documentId != documentId
         if isNodeSwitch {
             context.coordinator.cancelActiveImageRequests()
+            context.coordinator.wikiLinkActivationDispatcher.cancelPending()
         }
+        context.coordinator.wikiLinkActivationDispatcher.onActivate = onWikiLinkActivate
 
         // Drop remembered offsets for documents no longer retained (always keep
         // the current one). Only rebuilds the dict when something must go.
@@ -669,7 +670,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
             fontName: fontName,
             fontSize: fontSize,
             isWikiLinkActive: $isWikiLinkActive,
-            onLinkClick: onLinkClick,
+            onWikiLinkActivate: onWikiLinkActivate,
             onInlineSelectionChange: onInlineSelectionChange
         )
         coordinator.documentId = documentId
@@ -691,6 +692,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
     ) {
         coordinator.imageViewportUpdateWorkItem?.cancel()
         coordinator.cancelActiveImageRequests()
+        coordinator.wikiLinkActivationDispatcher.cancelPending()
     }
 }
 // MARK: - Scrolling header view

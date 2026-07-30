@@ -223,7 +223,7 @@ struct MdnoteCodeBlockTests {
             fontName: fontName,
             fontSize: styleSheet.metrics.bodyFontSize,
             isWikiLinkActive: .constant(false),
-            onLinkClick: nil,
+            onWikiLinkActivate: nil,
             onInlineSelectionChange: nil
         )
         coordinator.configuration = textView.configuration

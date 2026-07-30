@@ -253,7 +253,7 @@ struct ListContentLineBreakTests {
             fontName: "SF Pro Text",
             fontSize: 14,
             isWikiLinkActive: .constant(false),
-            onLinkClick: nil,
+            onWikiLinkActivate: nil,
             onInlineSelectionChange: nil
         )
         coordinator.configuration = configuration

@@ -17,6 +17,13 @@ import AppKit
 import UniformTypeIdentifiers
 
 final class NativeTextView: NSTextView {
+    struct PendingWikiLinkMouseActivation {
+        let target: WikiLinkActivationTarget
+        let displayRange: NSRange
+        let clickCount: Int
+        let modifiers: WikiLinkActivationModifiers
+    }
+
     // MARK: Frame & overscroll state
     var baseContentHeight: CGFloat = 0
     var activeBottomOverscroll: CGFloat = 0
@@ -35,6 +42,9 @@ final class NativeTextView: NSTextView {
     // (so the pre-click caret is restored — a link click isn't caret placement).
     var linkClickDidFire = false
     var linkClickDidNavigate = false
+    var pendingWikiLinkMouseActivation: PendingWikiLinkMouseActivation?
+    var activeMouseDownClickCount: Int?
+    var activeMouseDownModifierFlags: NSEvent.ModifierFlags?
 
     // MARK: Configuration
     var configuration: MarkdownEditorConfiguration = .default {

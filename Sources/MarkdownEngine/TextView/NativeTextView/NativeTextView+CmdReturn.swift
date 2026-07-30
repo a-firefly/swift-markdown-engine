@@ -13,11 +13,15 @@ extension NativeTextView {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
            event.keyCode == 36 || event.keyCode == 76,            // Return / keypad Enter
-           let coord = delegate as? NativeTextViewCoordinator,
-           coord.isWikiLinkActive || coord.isImageEmbedActive,
-           let handler = coord.onInlinePreviewKey,
-           handler(.confirmAndOpen) {
-            return true
+           let coord = delegate as? NativeTextViewCoordinator {
+            if coord.activateWikiLinkAtSelection(in: self, modifiers: event.modifierFlags) {
+                return true
+            }
+            if (coord.isWikiLinkActive || coord.isImageEmbedActive),
+               let handler = coord.onInlinePreviewKey,
+               handler(.confirmAndOpen) {
+                return true
+            }
         }
         return super.performKeyEquivalent(with: event)
     }

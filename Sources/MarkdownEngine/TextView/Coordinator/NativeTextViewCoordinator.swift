@@ -73,7 +73,9 @@ public final class NativeTextViewCoordinator: NSObject, NSTextViewDelegate {
     var headerController: ScrollingHeaderController?
     var layoutBridge: LayoutBridge?
     var layoutDelegate: MarkdownLayoutManagerDelegate?
-    var onLinkClick: ((String) -> Void)?
+    let wikiLinkActivationDispatcher = WikiLinkActivationDispatcher(
+        doubleClickInterval: NSEvent.doubleClickInterval
+    )
     var onCaretRectChange: ((CGRect) -> Void)?
     /// Embedder hook to extend or replace the right-click menu after engine items.
     var onBuildContextMenu: ((NSMenu, NSRange) -> NSMenu)?
@@ -273,13 +275,13 @@ public final class NativeTextViewCoordinator: NSObject, NSTextViewDelegate {
          fontName: String,
          fontSize: CGFloat,
          isWikiLinkActive: Binding<Bool>,
-         onLinkClick: ((String) -> Void)?,
+         onWikiLinkActivate: ((WikiLinkActivation) -> Void)?,
          onInlineSelectionChange: ((InlineSelectionState?) -> Void)?) {
         _text = text
         self.fontName = fontName
         self.fontSize = fontSize
         _isWikiLinkActive = isWikiLinkActive
-        self.onLinkClick = onLinkClick
+        self.wikiLinkActivationDispatcher.onActivate = onWikiLinkActivate
         self.onCaretRectChange = nil
         self.onInlineSelectionChange = onInlineSelectionChange
         self.lastSyncedText = text.wrappedValue

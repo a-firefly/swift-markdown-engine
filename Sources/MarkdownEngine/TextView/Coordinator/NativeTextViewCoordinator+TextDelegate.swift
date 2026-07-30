@@ -1142,20 +1142,45 @@ extension NativeTextViewCoordinator {
                 }
             }
         }
-        guard let target = WikiLinkService.resolveIdentifier(link: link, textView: textView, at: charIndex) else {
+        guard WikiLinkService.resolveIdentifier(link: link, textView: textView, at: charIndex) != nil else {
             // Web link (URL-valued): returning false lets AppKit open the URL
             // (the mouseDown fallback mirrors that). Opening a link is navigation
             // too — flag it so mouseDown restores the pre-click caret.
             (textView as? NativeTextView)?.linkClickDidNavigate = true
             return false
         }
-        // Direkt deaktivieren, bevor der Navigation-Callback läuft.
-        (textView as? NativeTextView)?.linkClickDidNavigate = true
-        self.isWikiLinkActive = false
-        DispatchQueue.main.async {
-            self.onLinkClick?(target)
+        guard let candidate = wikiLinkActivationCandidate(
+            in: textView,
+            at: charIndex
+        ), let nativeTextView = textView as? NativeTextView else {
+            return true
         }
+        nativeTextView.pendingWikiLinkMouseActivation = .init(
+            target: candidate.target,
+            displayRange: candidate.displayRange,
+            clickCount: nativeTextView.activeMouseDownClickCount
+                ?? NSApp.currentEvent?.clickCount
+                ?? 1,
+            modifiers: WikiLinkActivationModifiers(
+                nativeTextView.activeMouseDownModifierFlags
+                    ?? NSApp.currentEvent?.modifierFlags
+                    ?? []
+            )
+        )
         return true
+    }
+
+    public func textView(
+        _ textView: NSTextView,
+        willDisplayToolTip toolTip: String,
+        forCharacterAt characterIndex: Int
+    ) -> String? {
+        let isWikiLink = parsedDocument(for: textView.string).tokens.contains {
+            $0.kind == .wikiLink && NSLocationInRange(characterIndex, $0.range)
+        }
+        // AppKit otherwise exposes the `.link` attribute value. For stable
+        // wiki-links that value is an opaque ID and must never become UI text.
+        return isWikiLink ? nil : toolTip
     }
 
     /// Horizontal fraction (0 = leading, 1 = trailing) of the current click through the glyph at

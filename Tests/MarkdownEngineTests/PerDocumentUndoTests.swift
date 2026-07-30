@@ -18,7 +18,7 @@ struct PerDocumentUndoTests {
     private func makeCoordinator() -> NativeTextViewCoordinator {
         NativeTextViewCoordinator(
             text: .constant(""), fontName: "SF Pro", fontSize: 16,
-            isWikiLinkActive: .constant(false), onLinkClick: nil, onInlineSelectionChange: nil
+            isWikiLinkActive: .constant(false), onWikiLinkActivate: nil, onInlineSelectionChange: nil
         )
     }
 
@@ -79,7 +79,7 @@ struct PerDocumentUndoTests {
         )
         let c = NativeTextViewCoordinator(
             text: bindingA, fontName: "SF Pro", fontSize: 16,
-            isWikiLinkActive: .constant(false), onLinkClick: nil, onInlineSelectionChange: nil
+            isWikiLinkActive: .constant(false), onWikiLinkActivate: nil, onInlineSelectionChange: nil
         )
 
         // An already queued edit must retain its original destination.

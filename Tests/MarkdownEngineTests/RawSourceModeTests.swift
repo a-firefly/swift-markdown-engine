@@ -23,7 +23,7 @@ struct RawSourceModeTests {
     private func makeCoordinator(raw: Bool) -> NativeTextViewCoordinator {
         let c = NativeTextViewCoordinator(
             text: .constant(""), fontName: "SF Pro", fontSize: 16,
-            isWikiLinkActive: .constant(false), onLinkClick: nil, onInlineSelectionChange: nil
+            isWikiLinkActive: .constant(false), onWikiLinkActivate: nil, onInlineSelectionChange: nil
         )
         c.configuration.rawSourceMode = raw
         return c

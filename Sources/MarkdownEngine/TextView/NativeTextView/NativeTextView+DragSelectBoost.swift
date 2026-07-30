@@ -35,17 +35,25 @@ extension NativeTextView {
 
         linkClickDidFire = false
         linkClickDidNavigate = false
+        pendingWikiLinkMouseActivation = nil
+        activeMouseDownClickCount = event.clickCount
+        activeMouseDownModifierFlags = event.modifierFlags
+        defer {
+            activeMouseDownClickCount = nil
+            activeMouseDownModifierFlags = nil
+        }
         let preClickSelection = selectedRange()
         let downLoc = NSEvent.mouseLocation
         super.mouseDown(with: event)   // modal tracking loop — returns after mouseUp
         let travel = hypot(NSEvent.mouseLocation.x - downLoc.x, NSEvent.mouseLocation.y - downLoc.y)
 
-        // AppKit intermittently drops clickedOnLink for a stationary single click
+        // AppKit intermittently drops clickedOnLink for a stationary link click
         // on a link (caret placed, delegate never called). Re-dispatch it through
         // the same delegate path — clickedOnLink applies the edit zone/resolution.
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        if clickPointOnLink, !linkClickDidFire, event.clickCount == 1, mods.isEmpty,
-           travel < 2, selectedRange().length == 0,
+        if clickPointOnLink, !linkClickDidFire, (event.clickCount == 1 || event.clickCount == 2),
+           mods.isEmpty, travel < 2,
+           (event.clickCount == 2 || selectedRange().length == 0),
            let ts = textStorage, ts.length > 0 {
             let caret = min(selectedRange().location, ts.length - 1)
             let onCaret = ts.attribute(.link, at: caret, effectiveRange: nil) != nil
@@ -59,6 +67,25 @@ extension NativeTextView {
                    url.scheme != nil {
                     NSWorkspace.shared.open(url)
                 }
+            }
+        }
+
+        if let activation = pendingWikiLinkMouseActivation {
+            pendingWikiLinkMouseActivation = nil
+            if WikiLinkActivationDispatcher.permitsMouseActivation(
+                travel: travel,
+                modifierFlags: event.modifierFlags,
+                clickCount: activation.clickCount
+            ),
+               let coordinator = delegate as? NativeTextViewCoordinator {
+                coordinator.isWikiLinkActive = false
+                coordinator.wikiLinkActivationDispatcher.receiveClick(
+                    target: activation.target,
+                    clickCount: activation.clickCount,
+                    modifiers: activation.modifiers,
+                    displayRange: activation.displayRange
+                )
+                linkClickDidNavigate = activation.clickCount == 1 || activation.clickCount == 2
             }
         }
 

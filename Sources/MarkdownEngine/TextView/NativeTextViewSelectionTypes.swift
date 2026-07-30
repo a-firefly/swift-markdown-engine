@@ -9,6 +9,59 @@
 
 import Foundation
 
+/// The wiki-link destination carried by an activation event.
+public enum WikiLinkActivationTarget: Hashable, Sendable {
+    /// A stable identifier supplied by the host's wiki-link resolver.
+    case resolvedID(String)
+    /// A visible name that the resolver could not currently resolve.
+    case unresolvedName(String)
+}
+
+/// How the user activated a wiki-link.
+public enum WikiLinkActivationMethod: Hashable, Sendable {
+    case singleClick
+    case doubleClick
+    case keyboard
+}
+
+/// Device-independent modifier keys captured with a wiki-link activation.
+public struct WikiLinkActivationModifiers: OptionSet, Hashable, Sendable {
+    public let rawValue: UInt
+
+    public init(rawValue: UInt) {
+        self.rawValue = rawValue
+    }
+
+    public static let shift = Self(rawValue: 1 << 0)
+    public static let control = Self(rawValue: 1 << 1)
+    public static let option = Self(rawValue: 1 << 2)
+    public static let command = Self(rawValue: 1 << 3)
+    public static let capsLock = Self(rawValue: 1 << 4)
+    public static let function = Self(rawValue: 1 << 5)
+}
+
+/// A host-facing, editor-independent wiki-link activation.
+public struct WikiLinkActivation: Hashable, Sendable {
+    public let target: WikiLinkActivationTarget
+    public let method: WikiLinkActivationMethod
+    /// Modifier keys present when the activation began.
+    public let modifiers: WikiLinkActivationModifiers
+    /// Full `[[Name]]` range in display-text coordinates.
+    public let displayRange: NSRange
+
+    public init(
+        target: WikiLinkActivationTarget,
+        method: WikiLinkActivationMethod,
+        modifiers: WikiLinkActivationModifiers,
+        displayRange: NSRange
+    ) {
+        self.target = target
+        self.method = method
+        self.modifiers = modifiers
+        self.displayRange = displayRange
+    }
+}
+
 /// A range of text occupied by a wiki-link `[[Name]]`, in both the display
 /// and (where known) the storage coordinate systems.
 public struct WikiLinkSelection: Sendable {

@@ -71,7 +71,7 @@ struct MarkdownPasteboardPublicAPITests {
             fontName: "SF Pro",
             fontSize: 16,
             isWikiLinkActive: .constant(false),
-            onLinkClick: nil,
+            onWikiLinkActivate: nil,
             onInlineSelectionChange: nil
         )
         coordinator.documentId = "pasteboard-public-api"

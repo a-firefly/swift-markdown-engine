@@ -158,7 +158,7 @@ struct VisibleImageRequestLifecycleTests {
             fontName: NSFont.systemFont(ofSize: 15).fontName,
             fontSize: 15,
             isWikiLinkActive: .constant(false),
-            onLinkClick: nil,
+            onWikiLinkActivate: nil,
             onInlineSelectionChange: nil
         )
         coordinator.configuration = configuration
@@ -206,7 +206,7 @@ struct VisibleImageRequestLifecycleTests {
             fontName: NSFont.systemFont(ofSize: 15).fontName,
             fontSize: 15,
             isWikiLinkActive: .constant(false),
-            onLinkClick: nil,
+            onWikiLinkActivate: nil,
             onInlineSelectionChange: nil
         )
         coordinator.configuration = configuration
@@ -289,7 +289,7 @@ struct AsyncImageLayoutRefreshTests {
             fontName: NSFont.systemFont(ofSize: 15).fontName,
             fontSize: 15,
             isWikiLinkActive: .constant(false),
-            onLinkClick: nil,
+            onWikiLinkActivate: nil,
             onInlineSelectionChange: nil
         )
         coordinator.configuration = configuration

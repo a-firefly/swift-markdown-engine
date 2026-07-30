@@ -30,7 +30,7 @@ struct InterceptorTrustTests {
             fontName: "SF Pro Text",
             fontSize: 14,
             isWikiLinkActive: .constant(false),
-            onLinkClick: nil,
+            onWikiLinkActivate: nil,
             onInlineSelectionChange: nil
         )
         coordinator.textView = textView

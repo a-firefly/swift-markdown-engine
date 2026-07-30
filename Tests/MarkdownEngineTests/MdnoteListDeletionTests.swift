@@ -166,7 +166,7 @@ struct MdnoteListDeletionTests {
             fontName: "SF Pro Text",
             fontSize: 15,
             isWikiLinkActive: .constant(false),
-            onLinkClick: nil,
+            onWikiLinkActivate: nil,
             onInlineSelectionChange: nil
         )
         coordinator.configuration = configuration
