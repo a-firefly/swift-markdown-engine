@@ -14,6 +14,25 @@
 
 import AppKit
 
+/// Stable host-facing pasteboard support for inserting raw Markdown into a
+/// MarkdownEngine editor without depending on private pasteboard type names.
+public enum MarkdownPasteboard {
+    /// Replaces the pasteboard contents with exact raw Markdown flavors.
+    ///
+    /// MarkdownEngine editors prefer the lossless private flavor. Other text
+    /// destinations receive the same source through the standard string flavor.
+    @MainActor
+    public static func writeRawMarkdown(
+        _ markdown: String,
+        to pasteboard: NSPasteboard
+    ) {
+        MarkdownPasteboardWriter.writeRawMarkdownFlavors(
+            markdown,
+            to: pasteboard
+        )
+    }
+}
+
 enum MarkdownPasteboardWriter {
     /// Private flavor carrying the exact raw markdown of the selection. When one
     /// of our own editors pastes, it prefers this over the derived HTML so wiki
@@ -24,14 +43,7 @@ enum MarkdownPasteboardWriter {
     @MainActor
     static func write(markdown: String, to pasteboard: NSPasteboard,
                       extensions: [any MarkdownExtension] = []) {
-        pasteboard.clearContents()
-
-        // Always keep the raw markdown available as plain text.
-        pasteboard.setString(markdown, forType: .string)
-
-        // Also keep the exact raw markdown under our private flavor so our own
-        // paste path can round-trip it losslessly.
-        pasteboard.setString(markdown, forType: Self.markdownType)
+        writeRawMarkdownFlavors(markdown, to: pasteboard)
 
         // Render the selection to clean HTML.
         let htmlBody = MarkdownHTMLRenderer.html(from: markdown, extensions: extensions)
@@ -69,6 +81,16 @@ enum MarkdownPasteboardWriter {
            ) {
             pasteboard.setData(rtf, forType: .rtf)
         }
+    }
+
+    @MainActor
+    static func writeRawMarkdownFlavors(
+        _ markdown: String,
+        to pasteboard: NSPasteboard
+    ) {
+        pasteboard.clearContents()
+        pasteboard.setString(markdown, forType: .string)
+        pasteboard.setString(markdown, forType: Self.markdownType)
     }
 
     /// Stand-in for what RTF can't carry: the Cocoa HTML importer drops `<hr>`,

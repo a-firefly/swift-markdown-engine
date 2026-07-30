@@ -426,4 +426,72 @@ extension NativeTextViewCoordinator {
         textView.window?.makeFirstResponder(textView)
         textView.setSelectedRange(clampedCaret)
     }
+
+    /// Inserts storage-form Markdown as one undoable display edit. Wiki-link
+    /// suffixes stay in `.wikiLinkID` attributes so they remain persisted while
+    /// the rendered editor only shows the link label.
+    func insertStorageMarkdown(
+        _ markdown: String,
+        replacing range: NSRange,
+        in textView: NSTextView
+    ) {
+        let displayState: (
+            display: String,
+            metadata: [WikiLinkService.RangeKey: WikiLinkService.LinkMetadata]
+        )
+        if configuration.rawSourceMode {
+            displayState = (markdown, [:])
+        } else {
+            let resolver = configuration.services.wikiLinks
+            displayState = WikiLinkService.makeDisplayState(
+                from: markdown,
+                nameForID: { resolver.name(forID: $0) }
+            )
+        }
+
+        textView.breakUndoCoalescing()
+        isProgrammaticEdit = true
+        defer { isProgrammaticEdit = false }
+
+        guard textView.shouldChangeText(
+            in: range,
+            replacementString: displayState.display
+        ) else {
+            return
+        }
+
+        textView.textStorage?.replaceCharacters(
+            in: range,
+            with: displayState.display
+        )
+        for (key, metadata) in displayState.metadata {
+            guard let id = metadata.id, !id.isEmpty else { continue }
+            let localRange = NSRange(location: key.location, length: key.length)
+            let fragment = (displayState.display as NSString).substring(
+                with: localRange
+            )
+            let openLength = fragment.hasPrefix("![[") ? 3 : 2
+            let contentLength = max(0, localRange.length - openLength - 2)
+            guard contentLength > 0 else { continue }
+            textView.textStorage?.addAttribute(
+                .wikiLinkID,
+                value: id,
+                range: NSRange(
+                    location: range.location + localRange.location + openLength,
+                    length: contentLength
+                )
+            )
+        }
+
+        textView.didChangeText()
+        textView.undoManager?.setActionName("Paste")
+        textView.breakUndoCoalescing()
+        textView.setSelectedRange(
+            NSRange(
+                location: range.location
+                    + (displayState.display as NSString).length,
+                length: 0
+            )
+        )
+    }
 }

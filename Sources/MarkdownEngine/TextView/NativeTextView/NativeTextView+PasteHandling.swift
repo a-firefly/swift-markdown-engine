@@ -25,16 +25,8 @@ extension NativeTextView {
             return
         }
 
-        // Our own copy: prefer the private raw-markdown flavor so an in-app
-        // copy→paste round-trips byte-exact. The derived HTML flavor is lossy
-        // (e.g. the HTML renderer drops the `|UUID` of a wiki link), so this
-        // must win over the HTML branch below.
-        if let ownMarkdown = pasteboard.string(forType: MarkdownPasteboardWriter.markdownType) {
-            let sanitized = sanitizePastedText(ownMarkdown)
-            if !sanitized.isEmpty {
-                insertPreservingBlockquote(sanitized)
-                return
-            }
+        if handleRawMarkdownPaste(from: pasteboard) {
+            return
         }
 
         // Rich paste: convert an HTML flavor (Claude, browsers, Word, Notion)
@@ -73,6 +65,21 @@ extension NativeTextView {
         pasteAsPlainText(sender)
     }
 
+    /// Prefers the lossless raw Markdown flavor written by the engine or a
+    /// host. Keeping this branch independently testable avoids touching the
+    /// process-wide general pasteboard in unit tests.
+    func handleRawMarkdownPaste(from pasteboard: NSPasteboard) -> Bool {
+        guard let ownMarkdown = pasteboard.string(
+            forType: MarkdownPasteboardWriter.markdownType
+        ) else {
+            return false
+        }
+        let sanitized = sanitizePastedText(ownMarkdown)
+        guard !sanitized.isEmpty else { return false }
+        insertRawMarkdownPreservingBlockquote(sanitized)
+        return true
+    }
+
     /// Returns `true` once the host has explicitly handled image content.
     /// An empty result intentionally consumes a cancelled or failed image
     /// paste without letting a file URL fall through as ordinary text.
@@ -104,6 +111,31 @@ extension NativeTextView {
     /// caret sits on a blockquote line — so a multi-line paste stays quoted
     /// instead of only its first line landing after the existing marker.
     private func insertPreservingBlockquote(_ text: String) {
+        insertPasted(
+            preparedPastePreservingBlockquote(text),
+            replacementRange: selectedRange()
+        )
+    }
+
+    /// Raw Markdown carries wiki-link IDs in storage form. Convert it to the
+    /// editor's display form before insertion and retain each ID as a TextKit
+    /// attribute, otherwise `[[Name|ID]]` would remain visible and the next
+    /// display-to-storage sync would treat it as ordinary text.
+    private func insertRawMarkdownPreservingBlockquote(_ markdown: String) {
+        let prepared = preparedPastePreservingBlockquote(markdown)
+        let selection = selectedRange()
+        guard let coordinator = delegate as? NativeTextViewCoordinator else {
+            insertPasted(prepared, replacementRange: selection)
+            return
+        }
+        coordinator.insertStorageMarkdown(
+            prepared,
+            replacing: selection,
+            in: self
+        )
+    }
+
+    private func preparedPastePreservingBlockquote(_ text: String) -> String {
         let sel = selectedRange()
         let document = string
         let nsDocument = document as NSString
@@ -128,7 +160,7 @@ extension NativeTextView {
         // keeping its raw pipe source on screen. Add a line break so the caret
         // lands on a fresh line below and the table renders immediately.
         if endsInTableRow(prepared) { prepared += "\n" }
-        insertPasted(prepared, replacementRange: sel)
+        return prepared
     }
 
     /// Last line looks like a `|…|` table row and no newline follows it yet.

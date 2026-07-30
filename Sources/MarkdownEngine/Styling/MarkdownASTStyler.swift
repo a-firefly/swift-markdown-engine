@@ -858,14 +858,36 @@ enum MarkdownASTStyler {
         let linkID = ctx.wikiLinkID(range)
         var contentAttrs: [NSAttributedString.Key: Any] = [:]
         if let linkID { contentAttrs[.wikiLinkID] = linkID }
-        if !ctx.isActive(range) {
-            // Resolve by the stable UUID when present 
-            let exists = ctx.config.services.wikiLinks.resolve(displayName: linkID ?? nodeName, range: name)?.exists ?? false
-            if exists {
+        let resolver = ctx.config.services.wikiLinks
+        let exists: Bool
+        if let linkID {
+            // A stable ID must not be treated as a visible name. `name(forID:)`
+            // both confirms that the target exists and supplies rename
+            // refreshes. Keep the old resolve-by-ID fallback for embedders
+            // that implemented the engine's historical behavior.
+            exists = resolver.name(forID: linkID) != nil
+                || (resolver.resolve(
+                    displayName: linkID,
+                    range: name
+                )?.exists ?? false)
+        } else {
+            exists = resolver.resolve(
+                displayName: nodeName,
+                range: name
+            )?.exists ?? false
+        }
+        if exists {
+            // Keep resolved links visually recognizable while their source
+            // markers are active. Only the interactive `.link` attribute is
+            // suppressed during editing.
+            contentAttrs[.foregroundColor] = ctx.theme.link
+            contentAttrs[.underlineStyle] =
+                NSUnderlineStyle.single.rawValue
+            if !ctx.isActive(range) {
                 contentAttrs[.link] = linkID ?? nodeName
-            } else {
-                contentAttrs[.foregroundColor] = ctx.theme.disabledText
             }
+        } else if !ctx.isActive(range) {
+            contentAttrs[.foregroundColor] = ctx.theme.disabledText
         }
         if !contentAttrs.isEmpty { attrs.append((name, contentAttrs)) }
         for marker in markers { attrs.append((marker, [.foregroundColor: ctx.theme.mutedText])) }
