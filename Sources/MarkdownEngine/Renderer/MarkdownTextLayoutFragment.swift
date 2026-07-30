@@ -77,6 +77,22 @@ enum CodeBlockGeometry {
     }
 }
 
+enum BlockImageSelectionAppearance {
+    static let borderWidth: CGFloat = 1
+
+    static func borderRect(for imageRect: CGRect) -> CGRect {
+        imageRect.insetBy(dx: borderWidth / 2, dy: borderWidth / 2)
+    }
+
+    static func isSelected(
+        sourceRange: NSRange,
+        selectedBlockImageRange: NSRange?,
+        textSelection: NSRange
+    ) -> Bool {
+        selectedBlockImageRange == sourceRange && textSelection == sourceRange
+    }
+}
+
 final class MarkdownTextLayoutFragment: NSTextLayoutFragment {
 
     /// Strip below an overlay block for AppKit's compact scroller (~11pt) plus buffer.
@@ -446,7 +462,43 @@ final class MarkdownTextLayoutFragment: NSTextLayoutFragment {
                                   width: imageBounds.width, height: imageBounds.height)
             }
             image.draw(in: drawRect)
+            if isBlock {
+                drawBlockImageSelectionBorder(
+                    sourceAttributeRange: attrRange,
+                    imageRect: drawRect
+                )
+            }
         }
+    }
+
+    private func drawBlockImageSelectionBorder(
+        sourceAttributeRange: NSRange,
+        imageRect: CGRect
+    ) {
+        guard
+            imageRect.width >= BlockImageSelectionAppearance.borderWidth,
+            imageRect.height >= BlockImageSelectionAppearance.borderWidth,
+            let textView = textLayoutManager?.textContainer?.textView as? NativeTextView,
+            let sourceRangeValue = textStorage?.attribute(
+                .blockImageSourceRange,
+                at: sourceAttributeRange.location,
+                effectiveRange: nil
+            ) as? NSValue,
+            BlockImageSelectionAppearance.isSelected(
+                sourceRange: sourceRangeValue.rangeValue,
+                selectedBlockImageRange: textView.selectedBlockImageRange,
+                textSelection: textView.selectedRange()
+            )
+        else {
+            return
+        }
+
+        let border = NSBezierPath(
+            rect: BlockImageSelectionAppearance.borderRect(for: imageRect)
+        )
+        border.lineWidth = BlockImageSelectionAppearance.borderWidth
+        NSColor.systemBlue.setStroke()
+        border.stroke()
     }
 
     // MARK: - Thematic Breaks (---, ***, ___)

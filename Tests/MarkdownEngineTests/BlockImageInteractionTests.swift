@@ -6,6 +6,36 @@ import Testing
 @MainActor
 @Suite("Rendered image block interaction")
 struct BlockImageInteractionTests {
+    @Test("选中边框位于图片显示矩形内侧且宽度为 1 pt")
+    func selectionBorderGeometry() {
+        let imageRect = CGRect(x: 10, y: 20, width: 120, height: 80)
+        let borderRect = BlockImageSelectionAppearance.borderRect(for: imageRect)
+
+        #expect(BlockImageSelectionAppearance.borderWidth == 1)
+        #expect(borderRect == CGRect(x: 10.5, y: 20.5, width: 119, height: 79))
+    }
+
+    @Test("仅原子图片状态与文本选区同时匹配时显示选中边框")
+    func selectionBorderState() {
+        let imageRange = NSRange(location: 4, length: 12)
+
+        #expect(BlockImageSelectionAppearance.isSelected(
+            sourceRange: imageRange,
+            selectedBlockImageRange: imageRange,
+            textSelection: imageRange
+        ))
+        #expect(!BlockImageSelectionAppearance.isSelected(
+            sourceRange: imageRange,
+            selectedBlockImageRange: nil,
+            textSelection: imageRange
+        ))
+        #expect(!BlockImageSelectionAppearance.isSelected(
+            sourceRange: imageRange,
+            selectedBlockImageRange: imageRange,
+            textSelection: NSRange(location: imageRange.location, length: 0)
+        ))
+    }
+
     @Test("standalone image presentation carries its complete interaction range")
     func presentationSourceRangeMetadata() throws {
         let source = "![photo](attachments/photo.png)"

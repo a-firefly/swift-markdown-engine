@@ -65,6 +65,8 @@ final class NativeTextView: NSTextView {
         didSet {
             guard oldValue != selectedBlockImageRange else { return }
             (delegate as? NativeTextViewCoordinator)?.activeTokenMemo = nil
+            // 图片边框由布局片段根据这个临时状态绘制；状态切换不应等待下一次文本编辑。
+            needsDisplay = true
         }
     }
     /// Double-click explicitly enters source editing and bypasses the
