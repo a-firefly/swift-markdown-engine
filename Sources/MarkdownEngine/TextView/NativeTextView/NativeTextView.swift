@@ -45,6 +45,8 @@ final class NativeTextView: NSTextView {
     var pendingWikiLinkMouseActivation: PendingWikiLinkMouseActivation?
     var activeMouseDownClickCount: Int?
     var activeMouseDownModifierFlags: NSEvent.ModifierFlags?
+    var wikiLinkTrackingArea: NSTrackingArea?
+    var activeWikiLinkHover: WikiLinkHover?
 
     // MARK: Configuration
     var configuration: MarkdownEditorConfiguration = .default {
@@ -117,6 +119,7 @@ final class NativeTextView: NSTextView {
     }
 
     override func keyDown(with event: NSEvent) {
+        clearWikiLinkHover()
         activeKeyEventModifierFlags = event.modifierFlags
         defer { activeKeyEventModifierFlags = nil }
         super.keyDown(with: event)
@@ -124,6 +127,7 @@ final class NativeTextView: NSTextView {
 
     // setMarkedText skips textDidChange, so restyle the marked paragraph to apply markdown attrs.
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        clearWikiLinkHover()
         super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
         guard hasMarkedText(),
               let coord = delegate as? NativeTextViewCoordinator else { return }
@@ -141,5 +145,8 @@ final class NativeTextView: NSTextView {
         coord.restyleParagraphs([paragraph], in: self)
     }
 
-    deinit { caretIndicatorObservation?.invalidate() }
+    deinit {
+        clearWikiLinkHover()
+        caretIndicatorObservation?.invalidate()
+    }
 }

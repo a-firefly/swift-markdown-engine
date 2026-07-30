@@ -1178,9 +1178,16 @@ extension NativeTextViewCoordinator {
         let isWikiLink = parsedDocument(for: textView.string).tokens.contains {
             $0.kind == .wikiLink && NSLocationInRange(characterIndex, $0.range)
         }
-        // AppKit otherwise exposes the `.link` attribute value. For stable
-        // wiki-links that value is an opaque ID and must never become UI text.
-        return isWikiLink ? nil : toolTip
+        // Wiki-link styling supplies a localized semantic tooltip. Never fall
+        // back to AppKit's `.link` value because it can be an opaque ID.
+        if isWikiLink {
+            return textView.textStorage?.attribute(
+                .toolTip,
+                at: characterIndex,
+                effectiveRange: nil
+            ) as? String
+        }
+        return toolTip
     }
 
     /// Horizontal fraction (0 = leading, 1 = trailing) of the current click through the glyph at

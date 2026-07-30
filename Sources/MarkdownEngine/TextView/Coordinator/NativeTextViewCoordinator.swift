@@ -76,6 +76,7 @@ public final class NativeTextViewCoordinator: NSObject, NSTextViewDelegate {
     let wikiLinkActivationDispatcher = WikiLinkActivationDispatcher(
         doubleClickInterval: NSEvent.doubleClickInterval
     )
+    var onWikiLinkHover: ((WikiLinkHover) -> Void)?
     var onCaretRectChange: ((CGRect) -> Void)?
     /// Embedder hook to extend or replace the right-click menu after engine items.
     var onBuildContextMenu: ((NSMenu, NSRange) -> NSMenu)?

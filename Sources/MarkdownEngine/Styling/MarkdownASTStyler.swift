@@ -10,6 +10,7 @@
 //
 
 import AppKit
+import Accessibility
 import Foundation
 
 enum MarkdownASTStyler {
@@ -858,25 +859,15 @@ enum MarkdownASTStyler {
         let linkID = ctx.wikiLinkID(range)
         var contentAttrs: [NSAttributedString.Key: Any] = [:]
         if let linkID { contentAttrs[.wikiLinkID] = linkID }
-        let resolver = ctx.config.services.wikiLinks
-        let exists: Bool
-        if let linkID {
-            // A stable ID must not be treated as a visible name. `name(forID:)`
-            // both confirms that the target exists and supplies rename
-            // refreshes. Keep the old resolve-by-ID fallback for embedders
-            // that implemented the engine's historical behavior.
-            exists = resolver.name(forID: linkID) != nil
-                || (resolver.resolve(
-                    displayName: linkID,
-                    range: name
-                )?.exists ?? false)
-        } else {
-            exists = resolver.resolve(
-                displayName: nodeName,
-                range: name
-            )?.exists ?? false
-        }
-        if exists {
+        let state = ctx.config.services.wikiLinks.state(
+            displayName: nodeName,
+            storedID: linkID,
+            range: name
+        )
+        let accessibilityDescription: String
+        switch state {
+        case .resolved:
+            accessibilityDescription = "笔记链接，\(nodeName)"
             // Keep resolved links visually recognizable while their source
             // markers are active. Only the interactive `.link` attribute is
             // suppressed during editing.
@@ -886,9 +877,27 @@ enum MarkdownASTStyler {
             if !ctx.isActive(range) {
                 contentAttrs[.link] = linkID ?? nodeName
             }
-        } else if !ctx.isActive(range) {
+            contentAttrs[.toolTip] = "笔记链接，\(nodeName)"
+        case .pending:
+            accessibilityDescription = "待解析的笔记链接，\(nodeName)"
             contentAttrs[.foregroundColor] = ctx.theme.disabledText
+            contentAttrs[.underlineStyle] =
+                (NSUnderlineStyle.single.rawValue
+                    | NSUnderlineStyle.patternDot.rawValue)
+            contentAttrs[.toolTip] = "待解析的笔记链接，\(nodeName)"
+        case .unavailable:
+            accessibilityDescription = "目标不存在的笔记链接，\(nodeName)"
+            contentAttrs[.foregroundColor] = ctx.theme.disabledText
+            contentAttrs[.underlineStyle] =
+                NSUnderlineStyle.single.rawValue
+            contentAttrs[.toolTip] = "目标不存在的笔记链接，\(nodeName)"
         }
+        contentAttrs[
+            NSAttributedString.Key(
+                AttributeScopes.AccessibilityAttributes
+                    .TextCustomAttribute.name
+            )
+        ] = [accessibilityDescription]
         if !contentAttrs.isEmpty { attrs.append((name, contentAttrs)) }
         for marker in markers { attrs.append((marker, [.foregroundColor: ctx.theme.mutedText])) }
     }

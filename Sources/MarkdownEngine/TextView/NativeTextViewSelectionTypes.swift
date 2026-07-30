@@ -62,6 +62,47 @@ public struct WikiLinkActivation: Hashable, Sendable {
     }
 }
 
+/// Lifecycle transition emitted while the pointer moves across a wiki-link.
+public enum WikiLinkHoverPhase: Hashable, Sendable {
+    case enter
+    case move
+    case exit
+}
+
+/// Host-facing wiki-link hover information with no TextKit or AST objects.
+public struct WikiLinkHover: Hashable, Sendable {
+    public let phase: WikiLinkHoverPhase
+    public let state: WikiLinkResolutionState
+    public let displayName: String
+    /// Full `[[Name]]` range in display-text coordinates.
+    public let displayRange: NSRange
+    /// The rendered link bounds in the wrapper scroll view's coordinate space.
+    public let anchorRect: CGRect
+    /// Localized semantic description suitable for VoiceOver and status UI.
+    public let accessibilityDescription: String
+    /// `true` only for pointer departure, allowing a host popover a short
+    /// grace period. Editing, scrolling, and document teardown set this false.
+    public let allowsDelayedDismissal: Bool
+
+    public init(
+        phase: WikiLinkHoverPhase,
+        state: WikiLinkResolutionState,
+        displayName: String,
+        displayRange: NSRange,
+        anchorRect: CGRect,
+        accessibilityDescription: String,
+        allowsDelayedDismissal: Bool = false
+    ) {
+        self.phase = phase
+        self.state = state
+        self.displayName = displayName
+        self.displayRange = displayRange
+        self.anchorRect = anchorRect
+        self.accessibilityDescription = accessibilityDescription
+        self.allowsDelayedDismissal = allowsDelayedDismissal
+    }
+}
+
 /// A range of text occupied by a wiki-link `[[Name]]`, in both the display
 /// and (where known) the storage coordinate systems.
 public struct WikiLinkSelection: Sendable {

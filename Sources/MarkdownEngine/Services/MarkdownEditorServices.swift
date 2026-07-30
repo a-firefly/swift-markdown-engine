@@ -40,11 +40,48 @@ public protocol WikiLinkResolver: Sendable {
     /// A different value triggers a wiki-link restyle, so a rename refreshes link
     /// clickability/display without waiting for the next keystroke.
     func fingerprint() -> AnyHashable
+
+    /// Returns the host-visible lifecycle state for a displayed wiki-link.
+    ///
+    /// `storedID` is opaque and must never be presented directly to users.
+    /// A link without an ID is normally `.pending` until the host can resolve
+    /// its visible name; an ID whose target disappeared is `.unavailable`.
+    func state(
+        displayName: String,
+        storedID: String?,
+        range: NSRange
+    ) -> WikiLinkResolutionState
 }
 
 public extension WikiLinkResolver {
     func fingerprint() -> AnyHashable { 0 }
     func name(forID id: String) -> String? { nil }
+
+    func state(
+        displayName: String,
+        storedID: String?,
+        range: NSRange
+    ) -> WikiLinkResolutionState {
+        if let storedID, !storedID.isEmpty {
+            if name(forID: storedID) != nil
+                || (resolve(displayName: storedID, range: range)?.exists ?? false) {
+                return .resolved(id: storedID)
+            }
+            return .unavailable(id: storedID)
+        }
+        if let resolution = resolve(displayName: displayName, range: range),
+           resolution.exists {
+            return .resolved(id: resolution.id)
+        }
+        return .pending
+    }
+}
+
+/// A wiki-link's current host-owned resolution state.
+public enum WikiLinkResolutionState: Hashable, Sendable {
+    case resolved(id: String)
+    case pending
+    case unavailable(id: String)
 }
 
 /// The result of resolving a wiki-link.

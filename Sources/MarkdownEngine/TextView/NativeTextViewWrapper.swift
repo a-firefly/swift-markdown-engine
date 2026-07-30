@@ -96,6 +96,8 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
     /// Fires when the user activates a `[[Name]]` link by single click,
     /// double click, or Command-Return.
     public var onWikiLinkActivate: ((WikiLinkActivation) -> Void)?
+    /// Fires on pointer enter, movement, and exit over any wiki-link state.
+    public var onWikiLinkHover: ((WikiLinkHover) -> Void)?
     /// Fires whenever the caret rect inside an active wiki-link changes,
     /// so embedders can position a follow-the-caret UI.
     public var onCaretRectChange: ((CGRect) -> Void)?
@@ -160,6 +162,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         onRetryImage: ((String) -> Void)? = nil,
         onLoadImage: ((String) -> Void)? = nil,
         onWikiLinkActivate: ((WikiLinkActivation) -> Void)? = nil,
+        onWikiLinkHover: ((WikiLinkHover) -> Void)? = nil,
         onCaretRectChange: ((CGRect) -> Void)? = nil,
         onBuildContextMenu: ((NSMenu, NSRange) -> NSMenu)? = nil,
         onInlineSelectionChange: ((InlineSelectionState?) -> Void)? = nil,
@@ -188,6 +191,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         self.onRetryImage = onRetryImage
         self.onLoadImage = onLoadImage
         self.onWikiLinkActivate = onWikiLinkActivate
+        self.onWikiLinkHover = onWikiLinkHover
         self.onCaretRectChange = onCaretRectChange
         self.onBuildContextMenu = onBuildContextMenu
         self.onInlineSelectionChange = onInlineSelectionChange
@@ -335,6 +339,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         context.coordinator.textView = textView
         context.coordinator.wikiLinkMetadata = initialState.metadata
         context.coordinator.onCaretRectChange = onCaretRectChange
+        context.coordinator.onWikiLinkHover = onWikiLinkHover
         context.coordinator.onBuildContextMenu = onBuildContextMenu
         context.coordinator.onOpenImage = onOpenImage
         context.coordinator.onRetryImage = onRetryImage
@@ -390,6 +395,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
             scrollView.clampToInsets()
         }
         NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: scrollView.contentView, queue: nil) { _ in
+            textView.clearWikiLinkHover()
             textView.ensureVisibleLayout()
             if context.coordinator.isWritingToolsActive {
                 context.coordinator.fixWritingToolsChildWindowIfNeeded(textView: textView)
@@ -418,8 +424,10 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         if isNodeSwitch {
             context.coordinator.cancelActiveImageRequests()
             context.coordinator.wikiLinkActivationDispatcher.cancelPending()
+            textView.clearWikiLinkHover()
         }
         context.coordinator.wikiLinkActivationDispatcher.onActivate = onWikiLinkActivate
+        context.coordinator.onWikiLinkHover = onWikiLinkHover
 
         // Drop remembered offsets for documents no longer retained (always keep
         // the current one). Only rebuilds the dict when something must go.
@@ -654,6 +662,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         }
 
         context.coordinator.onCaretRectChange = onCaretRectChange
+        context.coordinator.onWikiLinkHover = onWikiLinkHover
         context.coordinator.onBuildContextMenu = onBuildContextMenu
         context.coordinator.onOpenImage = onOpenImage
         context.coordinator.onRetryImage = onRetryImage
@@ -693,6 +702,8 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         coordinator.imageViewportUpdateWorkItem?.cancel()
         coordinator.cancelActiveImageRequests()
         coordinator.wikiLinkActivationDispatcher.cancelPending()
+        nsView.nativeTextView?.clearWikiLinkHover()
+        coordinator.onWikiLinkHover = nil
     }
 }
 // MARK: - Scrolling header view

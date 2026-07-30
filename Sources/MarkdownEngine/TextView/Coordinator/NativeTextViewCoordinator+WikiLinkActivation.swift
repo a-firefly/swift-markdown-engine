@@ -42,6 +42,45 @@ extension NativeTextViewCoordinator {
         return (.unresolvedName(displayName), token.range)
     }
 
+    func wikiLinkHoverCandidate(
+        in textView: NSTextView,
+        at characterIndex: Int
+    ) -> (
+        state: WikiLinkResolutionState,
+        displayName: String,
+        displayRange: NSRange
+    )? {
+        let document = parsedDocument(for: textView.string)
+        guard let token = document.tokens.first(where: {
+            $0.kind == .wikiLink && NSLocationInRange(characterIndex, $0.range)
+        }) else {
+            return nil
+        }
+        let nsText = textView.string as NSString
+        guard NSMaxRange(token.contentRange) <= nsText.length else { return nil }
+        let displayName = nsText.substring(with: token.contentRange)
+        let state = configuration.services.wikiLinks.state(
+            displayName: displayName,
+            storedID: wikiLinkID(for: token.range),
+            range: token.contentRange
+        )
+        return (state, displayName, token.range)
+    }
+
+    static func wikiLinkAccessibilityDescription(
+        state: WikiLinkResolutionState,
+        displayName: String
+    ) -> String {
+        switch state {
+        case .resolved:
+            "笔记链接，\(displayName)"
+        case .pending:
+            "待解析的笔记链接，\(displayName)"
+        case .unavailable:
+            "目标不存在的笔记链接，\(displayName)"
+        }
+    }
+
     @discardableResult
     func activateWikiLinkAtSelection(
         in textView: NSTextView,

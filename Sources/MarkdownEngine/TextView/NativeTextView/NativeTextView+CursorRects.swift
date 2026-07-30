@@ -33,6 +33,7 @@ extension NativeTextView {
             super.mouseMoved(with: event)
             applyReadOnlyCursor(for: event)
         }
+        updateWikiLinkHover(with: event)
     }
 
     override func mouseEntered(with event: NSEvent) {
@@ -46,6 +47,32 @@ extension NativeTextView {
             super.mouseEntered(with: event)
             applyReadOnlyCursor(for: event)
         }
+        updateWikiLinkHover(with: event)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        clearWikiLinkHover(allowsDelayedDismissal: true)
+        super.mouseExited(with: event)
+    }
+
+    override func updateTrackingAreas() {
+        if let wikiLinkTrackingArea {
+            removeTrackingArea(wikiLinkTrackingArea)
+        }
+        super.updateTrackingAreas()
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [
+                .activeInKeyWindow,
+                .inVisibleRect,
+                .mouseEnteredAndExited,
+                .mouseMoved
+            ],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        wikiLinkTrackingArea = area
     }
 
     /// True when the pointer is over a wide-table overlay's HORIZONTAL
