@@ -99,6 +99,12 @@ struct WikiLinkHoverTests {
         var configuration = MarkdownEditorConfiguration.default
         configuration.services.wikiLinks = HoverResolver()
 
+        let resolved = attributes(
+            for: "[[Known]]",
+            configuration: configuration
+        )
+        #expect(resolved[.toolTip] == nil)
+
         let pending = attributes(
             for: "[[Draft]]",
             configuration: configuration

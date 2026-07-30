@@ -877,7 +877,6 @@ enum MarkdownASTStyler {
             if !ctx.isActive(range) {
                 contentAttrs[.link] = linkID ?? nodeName
             }
-            contentAttrs[.toolTip] = "笔记链接，\(nodeName)"
         case .pending:
             accessibilityDescription = "待解析的笔记链接，\(nodeName)"
             contentAttrs[.foregroundColor] = ctx.theme.disabledText
