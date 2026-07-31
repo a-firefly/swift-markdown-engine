@@ -146,6 +146,34 @@ struct WikiLinkActivationTests {
         #expect(textView.pendingWikiLinkMouseActivation != nil)
     }
 
+    @Test("英文链接第二击不进入边缘编辑热区")
+    func englishDoubleClickBypassesEditZone() {
+        let coordinator = makeCoordinator()
+        coordinator.configuration.services = MarkdownEditorServices(
+            wikiLinks: ActivationResolver()
+        )
+        let textView = NativeTextView()
+        textView.string = "[[Known]]"
+        textView.textStorage?.addAttribute(
+            .link,
+            value: "Known",
+            range: NSRange(location: 2, length: 5)
+        )
+        textView.isEditable = true
+        textView.activeMouseDownClickCount = 2
+
+        #expect(
+            coordinator.textView(
+                textView,
+                clickedOnLink: "Known",
+                at: 2
+            )
+        )
+        #expect(
+            textView.pendingWikiLinkMouseActivation?.clickCount == 2
+        )
+    }
+
     @Test("解析结果区分稳定标识、未解析名称和失效标识")
     func targetClassification() {
         let coordinator = makeCoordinator()

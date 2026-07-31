@@ -15,10 +15,40 @@ extension NativeTextView {
         clearWikiLinkHover()
         // Was the click point on a link? Captured before super.mouseDown, which
         // may park the caret elsewhere. Used to rescue a dropped link click.
+        let clickCharacterIndex = characterIndexForInsertion(
+            at: convert(event.locationInWindow, from: nil)
+        )
         let clickPointOnLink: Bool = {
-            let idx = characterIndexForInsertion(at: convert(event.locationInWindow, from: nil))
-            guard let ts = textStorage, idx >= 0, idx < ts.length else { return false }
-            return ts.attribute(.link, at: idx, effectiveRange: nil) != nil
+            guard
+                let ts = textStorage,
+                clickCharacterIndex >= 0,
+                clickCharacterIndex < ts.length
+            else {
+                return false
+            }
+            return ts.attribute(
+                .link,
+                at: clickCharacterIndex,
+                effectiveRange: nil
+            ) != nil
+        }()
+        // AppKit double-clicks Latin text by selecting the complete word. That
+        // selection can reveal Markdown source and temporarily remove `.link`
+        // before mouseDown returns, so retain the semantic target beforehand.
+        let preClickWikiLinkCandidate: (
+            target: WikiLinkActivationTarget,
+            displayRange: NSRange
+        )? = {
+            guard
+                event.clickCount == 2,
+                let coordinator = delegate as? NativeTextViewCoordinator
+            else {
+                return nil
+            }
+            return coordinator.wikiLinkActivationCandidate(
+                in: self,
+                at: clickCharacterIndex
+            )
         }()
         if let toggled = toggleTaskCheckboxIfHit(event: event), toggled { return }
         if handleBlockImageClick(event) { return }
@@ -69,6 +99,21 @@ extension NativeTextView {
                     NSWorkspace.shared.open(url)
                 }
             }
+        }
+
+        if pendingWikiLinkMouseActivation == nil,
+           event.clickCount == 2,
+           mods.isEmpty,
+           travel < 2,
+           let preClickWikiLinkCandidate {
+            pendingWikiLinkMouseActivation = .init(
+                target: preClickWikiLinkCandidate.target,
+                displayRange: preClickWikiLinkCandidate.displayRange,
+                clickCount: event.clickCount,
+                modifiers: WikiLinkActivationModifiers(
+                    event.modifierFlags
+                )
+            )
         }
 
         if let activation = pendingWikiLinkMouseActivation {

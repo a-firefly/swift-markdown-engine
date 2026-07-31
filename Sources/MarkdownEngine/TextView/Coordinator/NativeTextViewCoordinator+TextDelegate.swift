@@ -1110,12 +1110,19 @@ extension NativeTextViewCoordinator {
     public func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
         // Record that the delegate ran this press, so mouseDown's fallback knows
         // AppKit didn't drop the dispatch.
-        (textView as? NativeTextView)?.linkClickDidFire = true
+        let nativeTextView = textView as? NativeTextView
+        nativeTextView?.linkClickDidFire = true
+        let clickCount = nativeTextView?.activeMouseDownClickCount
+            ?? NSApp.currentEvent?.clickCount
+            ?? 1
         // Edit zone: a click on the outer ~30% of a link's first/last visible char places the caret
         // just outside the markers (before '[[' / '[' , after ']]' / ')') to reveal the source for
         // editing instead of navigating. Applies to both wiki links [[…]] and web links [text](url).
-        // Editable views only — read-only links must stay navigable.
-        if textView.isEditable, let storage = textView.textStorage {
+        // Editable views and first clicks only — a second click must remain a
+        // link activation even when AppKit selects an English word at the edge.
+        if clickCount == 1,
+           textView.isEditable,
+           let storage = textView.textStorage {
             var linkRange = NSRange(location: NSNotFound, length: 0)
             let editZoneMinNameLength = 3   // 1–2 char names stay fully clickable for navigation
             if storage.attribute(.link, at: charIndex, longestEffectiveRange: &linkRange,
@@ -1152,15 +1159,13 @@ extension NativeTextViewCoordinator {
         guard let candidate = wikiLinkActivationCandidate(
             in: textView,
             at: charIndex
-        ), let nativeTextView = textView as? NativeTextView else {
+        ), let nativeTextView else {
             return true
         }
         nativeTextView.pendingWikiLinkMouseActivation = .init(
             target: candidate.target,
             displayRange: candidate.displayRange,
-            clickCount: nativeTextView.activeMouseDownClickCount
-                ?? NSApp.currentEvent?.clickCount
-                ?? 1,
+            clickCount: clickCount,
             modifiers: WikiLinkActivationModifiers(
                 nativeTextView.activeMouseDownModifierFlags
                     ?? NSApp.currentEvent?.modifierFlags
