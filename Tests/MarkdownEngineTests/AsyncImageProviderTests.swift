@@ -312,12 +312,22 @@ struct AsyncImageLayoutRefreshTests {
         )
         let placeholderHeight = stack.textView.baseContentHeight
 
+        // A shared image store can finish a request owned by another note.
+        // That notification must not synchronously restyle this document.
+        NotificationCenter.default.post(
+            name: provider.imageStateDidChangeNotification!,
+            object: provider,
+            userInfo: ["destination": "https://example.com/other.png"]
+        )
+        #expect(!coordinator.isImageLayoutRefreshScheduled)
+
         provider.setReady(
             NSImage(size: NSSize(width: 640, height: 400))
         )
         NotificationCenter.default.post(
             name: provider.imageStateDidChangeNotification!,
-            object: provider
+            object: provider,
+            userInfo: ["destination": "https://example.com/image.png"]
         )
         #expect(coordinator.isImageLayoutRefreshScheduled)
 

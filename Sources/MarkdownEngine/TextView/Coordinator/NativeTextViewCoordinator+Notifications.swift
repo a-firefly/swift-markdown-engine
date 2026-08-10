@@ -83,8 +83,57 @@ extension NativeTextViewCoordinator {
         lastImageFingerprint = configuration.services.images.fingerprint()
         let fullRange = NSRange(location: 0, length: (tv.string as NSString).length)
         guard fullRange.length > 0 else { return }
-        restyleTextView(tv, paragraphCandidates: [fullRange])
+        if let destination = notification.userInfo?["destination"] as? String {
+            let nsText = tv.string as NSString
+            let imageRanges = imageDestinationRanges(
+                destination,
+                in: nsText
+            )
+            // A shared image store broadcasts to every editor. Ignore events
+            // that do not belong to this document; in particular, an
+            // outgoing document may finish loading after a document switch.
+            guard !imageRanges.isEmpty else { return }
+            restyleParagraphs(imageRanges, in: tv)
+        } else {
+            // Providers that do not identify the changed resource (for
+            // example, local attachment stores) still need a full refresh.
+            restyleTextView(tv, paragraphCandidates: [fullRange])
+        }
         scheduleImageStateLayoutRefresh(for: tv)
+    }
+
+    private func imageDestinationRanges(
+        _ destination: String,
+        in text: NSString
+    ) -> [NSRange] {
+        guard !destination.isEmpty else { return [] }
+        var ranges: [NSRange] = []
+        var searchLocation = 0
+        while searchLocation < text.length {
+            let searchRange = NSRange(
+                location: searchLocation,
+                length: text.length - searchLocation
+            )
+            let match = text.range(
+                of: destination,
+                options: [],
+                range: searchRange
+            )
+            guard match.location != NSNotFound else { break }
+            ranges.append(text.paragraphRange(for: match))
+            let nextLocation = NSMaxRange(match)
+            searchLocation = nextLocation > searchLocation
+                ? nextLocation
+                : searchLocation + 1
+        }
+
+        // A URL can occur more than once in one paragraph. Restyling the
+        // paragraph once is sufficient and avoids duplicate work.
+        var uniqueRanges: [NSRange] = []
+        for range in ranges where !uniqueRanges.contains(where: { $0 == range }) {
+            uniqueRanges.append(range)
+        }
+        return uniqueRanges
     }
 
     /// Attribute edits are coalesced by TextKit 2. If an async image changes
