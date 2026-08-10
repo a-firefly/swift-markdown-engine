@@ -12,6 +12,12 @@
 
 import AppKit
 
+private struct ProgressiveViewportAnchor {
+    let textRange: NSTextRange
+    let offsetFromFragmentTop: CGFloat
+    let scrollOrigin: NSPoint
+}
+
 extension NativeTextViewCoordinator {
     /// Atomically rebuilds contents + base attrs + Markdown styling from storage-form `text`.
     @discardableResult
@@ -292,7 +298,8 @@ extension NativeTextViewCoordinator {
             parsed: parsed,
             ranges: progressiveStyleRanges(in: text),
             firstDisplayStartedAt: firstDisplayStartedAt,
-            startedAt: PerfTrace.timestamp()
+            startedAt: PerfTrace.timestamp(),
+            initialScrollOriginY: textView.enclosingScrollView?.contentView.bounds.origin.y
         )
         progressiveStyleSession = session
         scheduleProgressiveStylingAfterFirstDisplay(
@@ -372,6 +379,9 @@ extension NativeTextViewCoordinator {
 
             let range = session.ranges[session.nextIndex]
             session.nextIndex += 1
+            let viewportAnchor = self.captureProgressiveViewportAnchor(
+                in: textView
+            )
             self.restyleTextView(
                 textView,
                 paragraphCandidates: [range],
@@ -385,8 +395,14 @@ extension NativeTextViewCoordinator {
                let textRange = TextStylingService.textRange(
                     from: range,
                     in: contentStorage
-               ) {
+            ) {
                 layoutManager.ensureLayout(for: textRange)
+            }
+            if let viewportAnchor {
+                self.restoreProgressiveViewportAnchor(
+                    viewportAnchor,
+                    in: textView
+                )
             }
             self.scheduleNextProgressiveStyleChunk(
                 in: textView,
@@ -400,6 +416,109 @@ extension NativeTextViewCoordinator {
         )
     }
 
+    /// 渐进样式会改变已布局表格的高度。记录当前视口顶部所在的文本片段，
+    /// 让后续布局以内容而不是绝对滚动坐标为锚点。
+    private func captureProgressiveViewportAnchor(
+        in textView: NSTextView
+    ) -> ProgressiveViewportAnchor? {
+        guard let nativeTextView = textView as? NativeTextView,
+              let scrollView = textView.enclosingScrollView,
+              let layoutManager = textView.textLayoutManager else {
+            return nil
+        }
+        let clipView = scrollView.contentView
+        let minimumY = -scrollView.contentInsets.top
+        guard clipView.bounds.origin.y > minimumY + 0.5 else { return nil }
+
+        let visualTopDocumentY = clipView.bounds.origin.y
+            + scrollView.contentInsets.top
+        let visualTopTextY = visualTopDocumentY - nativeTextView.frame.origin.y
+        let probePoint = NSPoint(
+            x: nativeTextView.textContainerInset.width + 1,
+            y: max(visualTopTextY + 1, 0)
+        )
+        var resolvedFragment = layoutManager.textLayoutFragment(for: probePoint)
+        // 段前距、折叠表格占位和 overscroll 可能让视口顶点落在没有 glyph 的
+        // 空白带中。此时 point 查询会返回 nil，用最近的插入位置反查文本片段，
+        // 否则恰好处理该分段时就会漏掉一次锚点恢复。
+        if resolvedFragment == nil,
+           let contentManager = layoutManager.textContentManager {
+            let documentLength = (textView.string as NSString).length
+            let insertionIndex = nativeTextView.characterIndexForInsertion(
+                at: probePoint
+            )
+            if insertionIndex != NSNotFound,
+               let location = contentManager.location(
+                layoutManager.documentRange.location,
+                offsetBy: min(max(insertionIndex, 0), documentLength)
+               ) {
+                layoutManager.enumerateTextLayoutFragments(
+                    from: location,
+                    options: [.ensuresLayout]
+                ) { fragment in
+                    resolvedFragment = fragment
+                    return false
+                }
+            }
+        }
+        guard let fragment = resolvedFragment else { return nil }
+        let fragmentTopDocumentY = fragment.layoutFragmentFrame.minY
+            + nativeTextView.frame.origin.y
+        return ProgressiveViewportAnchor(
+            textRange: fragment.rangeInElement,
+            offsetFromFragmentTop: visualTopDocumentY - fragmentTopDocumentY,
+            scrollOrigin: clipView.bounds.origin
+        )
+    }
+
+    private func restoreProgressiveViewportAnchor(
+        _ anchor: ProgressiveViewportAnchor,
+        in textView: NSTextView
+    ) {
+        guard let nativeTextView = textView as? NativeTextView,
+              let scrollView = textView.enclosingScrollView,
+              let layoutManager = textView.textLayoutManager else {
+            return
+        }
+        let clipView = scrollView.contentView
+        var resolvedScrollY: CGFloat?
+        layoutManager.ensureLayout(for: anchor.textRange)
+        layoutManager.enumerateTextLayoutFragments(
+            from: anchor.textRange.location,
+            options: [.ensuresLayout]
+        ) { fragment in
+            let anchoredDocumentY = fragment.layoutFragmentFrame.minY
+                + nativeTextView.frame.origin.y
+                + anchor.offsetFromFragmentTop
+            resolvedScrollY = anchoredDocumentY - scrollView.contentInsets.top
+            return false
+        }
+        guard let resolvedScrollY,
+              abs(resolvedScrollY - anchor.scrollOrigin.y) > 0.5 else {
+            return
+        }
+
+        // 新布局中的锚点可能已经落在旧 frame 的滚动上限之外。先只补足当前
+        // 锚点所需的高度，避免 scroll(to:) 被 NSClipView 夹回旧位置；最终分段
+        // 完成时仍会执行一次权威的全文高度测量。
+        let currentMaximumY = max(
+            -scrollView.contentInsets.top,
+            ((scrollView.documentView as? NativeTextViewContainer)?
+                .scrollableContentHeight ?? scrollView.documentView?.bounds.height ?? 0)
+                - clipView.bounds.height
+        )
+        if resolvedScrollY > currentMaximumY {
+            nativeTextView.baseContentHeight += resolvedScrollY - currentMaximumY
+            nativeTextView.applyManagedFrameSize(width: nativeTextView.frame.width)
+        }
+        clipView.scroll(to: NSPoint(
+            x: anchor.scrollOrigin.x,
+            y: resolvedScrollY
+        ))
+        scrollView.reflectScrolledClipView(clipView)
+        (scrollView as? ClampedScrollView)?.clampToInsets()
+    }
+
     private func finishProgressiveStyling(
         in textView: NSTextView,
         session: ProgressiveStyleSession
@@ -410,17 +529,50 @@ extension NativeTextViewCoordinator {
 
         if let nativeTextView = textView as? NativeTextView,
            let scrollView = textView.enclosingScrollView {
+            let clipView = scrollView.contentView
+            let viewportAnchor = captureProgressiveViewportAnchor(in: textView)
+            let minimumY = -scrollView.contentInsets.top
+            let previousMaximumY = max(
+                minimumY,
+                ((scrollView.documentView as? NativeTextViewContainer)?
+                    .scrollableContentHeight ?? scrollView.documentView?.bounds.height ?? 0)
+                    - clipView.bounds.height
+            )
+            // 用户可能已经滚到了“首屏样式”阶段所知道的文档底部。表格在后续
+            // 分段中展开后，正文高度会继续增长；若保留旧的绝对 Y，视口就会落回
+            // 较早的段落。先记录底部锚定状态，重测后再跟到新的真正底部。
+            let wasAtProgressiveBottom = clipView.bounds.origin.y
+                >= previousMaximumY - 1
             nativeTextView.pendingFullLayoutMeasure = true
             nativeTextView.recalcOverscroll(
                 for: scrollView,
                 debugTag: "progressiveStyleComplete"
             )
-            if let savedY = scrollOffsets[session.documentID] {
-                scrollView.contentView.scroll(to: NSPoint(
-                    x: scrollView.contentView.bounds.origin.x,
+            if let savedY = scrollOffsets[session.documentID],
+               let initialY = session.initialScrollOriginY,
+               abs(clipView.bounds.origin.y - initialY) <= 0.5 {
+                clipView.scroll(to: NSPoint(
+                    x: clipView.bounds.origin.x,
                     y: savedY
                 ))
-                scrollView.reflectScrolledClipView(scrollView.contentView)
+                scrollView.reflectScrolledClipView(clipView)
+            } else if wasAtProgressiveBottom {
+                let resolvedMaximumY = max(
+                    minimumY,
+                    ((scrollView.documentView as? NativeTextViewContainer)?
+                        .scrollableContentHeight ?? scrollView.documentView?.bounds.height ?? 0)
+                        - clipView.bounds.height
+                )
+                clipView.scroll(to: NSPoint(
+                    x: clipView.bounds.origin.x,
+                    y: resolvedMaximumY
+                ))
+                scrollView.reflectScrolledClipView(clipView)
+            } else if let viewportAnchor {
+                restoreProgressiveViewportAnchor(
+                    viewportAnchor,
+                    in: textView
+                )
             }
             (scrollView as? ClampedScrollView)?.clampToInsets()
             nativeTextView.updateWideTableOverlays()

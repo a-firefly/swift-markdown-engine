@@ -9,6 +9,53 @@
 
 import AppKit
 
+struct WideTableOverlayCandidate: Equatable {
+    let sourceID: Int
+    let anchorRange: NSRange
+    let fullRange: NSRange
+}
+
+enum WideTableOverlayIndex {
+    /// 宽表格的可见区域可能已经滚过仅一个字符长的锚点，因此必须扫描锚点索引，
+    /// 再用完整表格范围和视口字符范围求交，不能只在视口范围内找锚点属性。
+    static func candidates(
+        in attributedString: NSAttributedString,
+        intersecting scanRange: NSRange
+    ) -> [WideTableOverlayCandidate] {
+        guard attributedString.length > 0,
+              scanRange.location != NSNotFound,
+              scanRange.length > 0 else { return [] }
+        let documentRange = NSRange(
+            location: 0,
+            length: attributedString.length
+        )
+        var result: [WideTableOverlayCandidate] = []
+        attributedString.enumerateAttribute(
+            .scrollableBlockSourceID,
+            in: documentRange,
+            options: []
+        ) { value, anchorRange, _ in
+            guard let sourceID = value as? Int else { return }
+            let fullRange = (
+                attributedString.attribute(
+                    .scrollableBlockFullRange,
+                    at: anchorRange.location,
+                    effectiveRange: nil
+                ) as? NSValue
+            )?.rangeValue ?? anchorRange
+            guard NSIntersectionRange(fullRange, scanRange).length > 0 else {
+                return
+            }
+            result.append(WideTableOverlayCandidate(
+                sourceID: sourceID,
+                anchorRange: anchorRange,
+                fullRange: fullRange
+            ))
+        }
+        return result
+    }
+}
+
 // MARK: - Faint scroller
 
 /// AppKit legacy-style scroller with a fainter knob.
@@ -167,11 +214,12 @@ final class WideTableImageView: NSImageView {
 
 extension NativeTextView {
 
-    /// Debounce rebuild/resize/scroll bursts. A document switch used to run the
-    /// expensive reconcile synchronously while the overlay dictionary was still
-    /// empty, allowing several identical full-layout passes in consecutive ticks.
+    /// Throttle rebuild/resize/scroll bursts to at most one reconcile per frame.
+    /// This must not be a trailing-edge debounce: bounds notifications keep arriving
+    /// during live scrolling, and repeatedly cancelling the pending pass leaves the
+    /// transparent collapsed table source on screen without its visible overlay.
     func updateWideTableOverlays() {
-        wideTableOverlayUpdateWorkItem?.cancel()
+        guard wideTableOverlayUpdateWorkItem == nil else { return }
         let workItem = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.wideTableOverlayUpdateWorkItem = nil
@@ -238,20 +286,20 @@ extension NativeTextView {
             documentLength: storage.length
         )
         var seenSourceIDs: Set<Int> = []
-        storage.enumerateAttribute(.scrollableBlockSourceID, in: scanRange, options: []) { value, effectiveRange, _ in
-            guard let sourceID = value as? Int,
+        let candidates = WideTableOverlayIndex.candidates(
+            in: storage,
+            intersecting: scanRange
+        )
+        for candidate in candidates {
+            let sourceID = candidate.sourceID
+            let attrRange = candidate.fullRange
+            guard
                   let image = storage.attribute(
                     .latexImage,
-                    at: effectiveRange.location,
+                    at: candidate.anchorRange.location,
                     effectiveRange: nil
-                  ) as? NSImage else { return }
-            let attrRange = (
-                storage.attribute(
-                    .scrollableBlockFullRange,
-                    at: effectiveRange.location,
-                    effectiveRange: nil
-                ) as? NSValue
-            )?.rangeValue ?? effectiveRange
+                  ) as? NSImage
+            else { continue }
             seenSourceIDs.insert(sourceID)
 
             if let start = tcs.location(tcs.documentRange.location, offsetBy: attrRange.location),
@@ -261,7 +309,7 @@ extension NativeTextView {
             }
 
             let anchorRect = bridge.boundingRect(forCharacterRange: attrRange, in: container)
-            guard !anchorRect.isEmpty else { return }
+            guard !anchorRect.isEmpty else { continue }
 
             let totalHeight = (storage.attribute(.scrollableBlockTotalHeight, at: attrRange.location, effectiveRange: nil) as? CGFloat) ?? image.size.height
             // In breakout the overlay lives in the container, so add the column's X
@@ -298,7 +346,19 @@ extension NativeTextView {
             }
         }
 
+        let visibleRect = host.visibleRect
+        let retentionRect = visibleRect.insetBy(
+            dx: 0,
+            dy: -visibleRect.height
+        )
         for (sourceID, overlay) in wideTableOverlays where !seenSourceIDs.contains(sourceID) {
+            // Keep a tall overlay while any part of it is still near the visual
+            // viewport. This also covers transiently stale TextKit viewport ranges
+            // during momentum scrolling, preventing remove/recreate flicker.
+            if !retentionRect.isEmpty,
+               overlay.frame.intersects(retentionRect) {
+                continue
+            }
             host.setNeedsDisplay(overlay.frame)
             overlay.removeFromSuperview()
             wideTableOverlays.removeValue(forKey: sourceID)

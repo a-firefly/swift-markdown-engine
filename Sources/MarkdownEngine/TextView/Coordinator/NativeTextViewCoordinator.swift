@@ -98,6 +98,9 @@ public final class NativeTextViewCoordinator: NSObject, NSTextViewDelegate {
         let ranges: [NSRange]
         let firstDisplayStartedAt: UInt64
         let startedAt: UInt64
+        /// 渐进样式启动时的视口位置。仅当视口仍停在这里时，完成阶段才可以恢复
+        /// 文档之前保存的位置；用户在加载期间滚动后，旧位置不能覆盖新位置。
+        let initialScrollOriginY: CGFloat?
         var nextIndex = 0
 
         init(
@@ -107,7 +110,8 @@ public final class NativeTextViewCoordinator: NSObject, NSTextViewDelegate {
             parsed: ParsedDocument,
             ranges: [NSRange],
             firstDisplayStartedAt: UInt64,
-            startedAt: UInt64
+            startedAt: UInt64,
+            initialScrollOriginY: CGFloat?
         ) {
             self.generation = generation
             self.documentID = documentID
@@ -116,6 +120,7 @@ public final class NativeTextViewCoordinator: NSObject, NSTextViewDelegate {
             self.ranges = ranges
             self.firstDisplayStartedAt = firstDisplayStartedAt
             self.startedAt = startedAt
+            self.initialScrollOriginY = initialScrollOriginY
         }
     }
     var progressiveStyleGeneration: UInt64 = 0

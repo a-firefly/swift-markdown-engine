@@ -75,6 +75,31 @@ struct HeightBehaviorDefaultTests {
     }
 }
 
+// MARK: - Managed frame ownership
+
+@MainActor
+@Suite("Managed text view frame")
+struct ManagedTextViewFrameTests {
+
+    @Test func attachedHeightOnlyFrameEchoIsIgnored() {
+        let stack = HeightBehaviorStack(
+            viewport: NSSize(width: 600, height: 800),
+            heightBehavior: .scrolls
+        )
+        stack.textView.baseContentHeight = 1_200
+        stack.textView.applyManagedFrameSize(width: 600)
+        let stableBaseHeight = stack.textView.baseContentHeight
+        let stableFrame = stack.textView.frame
+
+        // AppKit may propose a viewport-derived height during responsive scroll.
+        // The managed editor must keep its authoritative document height.
+        stack.textView.setFrameSize(NSSize(width: 600, height: 320))
+
+        #expect(stack.textView.baseContentHeight == stableBaseHeight)
+        #expect(stack.textView.frame == stableFrame)
+    }
+}
+
 // MARK: - Inflation gating
 
 @MainActor

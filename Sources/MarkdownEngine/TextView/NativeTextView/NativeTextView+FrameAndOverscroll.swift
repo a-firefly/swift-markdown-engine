@@ -260,24 +260,27 @@ extension NativeTextView {
         }
 
         let widthChanged = abs(newSize.width - frame.size.width) > 0.5
-        if widthChanged {
-            pendingFullLayoutMeasure = true   // re-wrap → re-measure height against a full layout
-            isApplyingManagedFrameSize = true
-            super.setFrameSize(NSSize(width: newSize.width, height: frame.size.height))
-            isApplyingManagedFrameSize = false
-        }
+        // Attached text-view height is owned exclusively by baseContentHeight +
+        // applyManagedFrameSize. During responsive scrolling AppKit sends transient
+        // same-width height echoes while TextKit 2 only retains viewport layout.
+        // Re-measuring from that partial state briefly shrinks the document frame,
+        // paints blank/repeated content, and clamps the user to an earlier section.
+        guard widthChanged else { return }
+
+        pendingFullLayoutMeasure = true   // re-wrap → re-measure height against a full layout
+        isApplyingManagedFrameSize = true
+        super.setFrameSize(NSSize(width: newSize.width, height: frame.size.height))
+        isApplyingManagedFrameSize = false
 
         recalcOverscroll(for: scrollView, targetWidth: newSize.width, debugTag: "setFrameSize")
 
         // Width change → only wide-table paragraphs need restyling (their kern bakes in displayWidth).
-        if widthChanged {
-            DispatchQueue.main.async { [weak self] in
-                guard let self = self else { return }
-                if self.configuration.readingWidth == nil {
-                    self.restyleWideTableParagraphsForWidthChange()
-                }
-                self.updateWideTableOverlays()
+        DispatchQueue.main.async { [weak self] in
+            guard let self = self else { return }
+            if self.configuration.readingWidth == nil {
+                self.restyleWideTableParagraphsForWidthChange()
             }
+            self.updateWideTableOverlays()
         }
     }
 
