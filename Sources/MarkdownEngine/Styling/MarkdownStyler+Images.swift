@@ -62,7 +62,8 @@ extension MarkdownStyler {
                 }
                 image = imagePlaceholder(
                     symbol: "↻",
-                    message: "正在加载网络图片…",
+                    message: ctx.services.images.loadingMessage(for: request)
+                        ?? "正在加载图片…",
                     maxWidth: maxWidth,
                     theme: ctx.configuration.theme
                 )
@@ -71,7 +72,7 @@ extension MarkdownStyler {
                 image = imagePlaceholder(
                     symbol: "↻",
                     message: ctx.services.images.loadingMessage(for: request)
-                        ?? "正在加载网络图片…",
+                        ?? "正在加载图片…",
                     maxWidth: maxWidth,
                     theme: ctx.configuration.theme
                 )
