@@ -30,8 +30,8 @@ final class NativeTextView: NSTextView {
     var isApplyingManagedFrameSize = false
     /// Set on switch/resize to force full-layout height measurement until the cascade settles.
     var pendingFullLayoutMeasure = false
-    /// Coalesces wide-table overlay updates to once per runloop (resize fires many per frame).
-    var pendingWideTableOverlayUpdate = false
+    /// Debounces layout/restyle/scroll bursts into one viewport-scoped overlay pass.
+    var wideTableOverlayUpdateWorkItem: DispatchWorkItem?
     var suppressAutoRevealOnce: Bool = false
     /// 源码可见图片绘制在源码行下方；视口需向上多保留这段距离，
     /// 否则源码行滚出屏幕后 TextKit 会回收仍承载可见图片的布局片段。

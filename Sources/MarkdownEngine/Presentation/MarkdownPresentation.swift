@@ -41,7 +41,9 @@ enum MarkdownPresentationResolver {
         wikiLinkIDProvider: @escaping (NSRange) -> String?,
         scopedRanges: [NSRange]?,
         precomputedBlocks: [Block]?,
-        configuration: MarkdownEditorConfiguration
+        configuration: MarkdownEditorConfiguration,
+        performanceDocumentID: String? = nil,
+        includeAutoLinks: Bool = true
     ) -> MarkdownPresentation {
         let styledRanges = MarkdownASTStyler.styleAttributes(
             text: text,
@@ -51,12 +53,23 @@ enum MarkdownPresentationResolver {
             wikiLinkIDProvider: wikiLinkIDProvider,
             scopedRanges: scopedRanges,
             precomputedBlocks: precomputedBlocks,
-            configuration: configuration
+            configuration: configuration,
+            performanceDocumentID: performanceDocumentID,
+            includeAutoLinks: includeAutoLinks
         )
 
+        let projectionStartedAt = PerfTrace.timestamp()
         let decorations = styledRanges.compactMap(decoration(from:))
         let interactionRegions = styledRanges.compactMap(interactionRegion(from:))
         let fullRange = NSRange(location: 0, length: (text as NSString).length)
+        if let performanceDocumentID {
+            PerfTrace.noteLoadStage(
+                "样式/Presentation 投影",
+                documentID: performanceDocumentID,
+                startedAt: projectionStartedAt,
+                detail: "ranges=\(styledRanges.count)"
+            )
+        }
 
         return MarkdownPresentation(
             styledRanges: styledRanges,

@@ -23,7 +23,9 @@ enum MarkdownASTStyler {
         wikiLinkIDProvider: @escaping (NSRange) -> String? = { _ in nil },
         scopedRanges: [NSRange]? = nil,
         precomputedBlocks: [Block]? = nil,
-        configuration: MarkdownEditorConfiguration = .default
+        configuration: MarkdownEditorConfiguration = .default,
+        performanceDocumentID: String? = nil,
+        includeAutoLinks: Bool = true
     ) -> [StyledRange] {
         let baseFont = NSFont(name: fontName, size: fontSize) ?? .systemFont(ofSize: fontSize)
         let baseLineHeight = ceil(baseFont.ascender - baseFont.descender + baseFont.leading)
@@ -70,18 +72,46 @@ enum MarkdownASTStyler {
             wikiLinkID: wikiLinkIDProvider,
             scopedRanges: scopedRanges
         )
+        let blockStartedAt = PerfTrace.timestamp()
         let structuralBlocks = precomputedBlocks
             ?? BlockParser.parse(text, registry: configuration.extensionRegistry)
+        if let performanceDocumentID {
+            PerfTrace.noteLoadStage(
+                "样式/Block 准备",
+                documentID: performanceDocumentID,
+                startedAt: blockStartedAt,
+                detail: "blocks=\(structuralBlocks.count) reused=\(precomputedBlocks == nil ? 0 : 1)"
+            )
+        }
+        let astStartedAt = PerfTrace.timestamp()
         let blocks = DocumentAST.parse(
             text,
             scopedRanges: scopedRanges,
             precomputedBlocks: structuralBlocks,
             registry: configuration.extensionRegistry
         )
+        if let performanceDocumentID {
+            PerfTrace.noteLoadStage(
+                "样式/AST 构建",
+                documentID: performanceDocumentID,
+                startedAt: astStartedAt,
+                detail: "nodes=\(blocks.count)"
+            )
+        }
         var attrs: [StyledRange] = []
+        let traversalStartedAt = PerfTrace.timestamp()
         for block in blocks where ctx.inScope(block.range) {
             styleBlock(block, font: baseFont, ctx: ctx, into: &attrs)
         }
+        if let performanceDocumentID {
+            PerfTrace.noteLoadStage(
+                "样式/AST 遍历",
+                documentID: performanceDocumentID,
+                startedAt: traversalStartedAt,
+                detail: "ranges=\(attrs.count)"
+            )
+        }
+        let extrasStartedAt = PerfTrace.timestamp()
         styleListContinuations(
             in: structuralBlocks,
             ctx: ctx,
@@ -93,7 +123,29 @@ enum MarkdownASTStyler {
         // recognition. AST ranges prevent it from overlapping code or links.
         let codeRanges = collectCodeRanges(in: blocks)
         let linkRanges = collectLinkRanges(in: blocks)
-        styleAutoLinks(ctx: ctx, codeRanges: codeRanges, linkRanges: linkRanges, into: &attrs)
+        if let performanceDocumentID {
+            PerfTrace.noteLoadStage(
+                "样式/列表与标记补充",
+                documentID: performanceDocumentID,
+                startedAt: extrasStartedAt
+            )
+        }
+        let autoLinksStartedAt = PerfTrace.timestamp()
+        if includeAutoLinks {
+            styleAutoLinks(
+                ctx: ctx,
+                codeRanges: codeRanges,
+                linkRanges: linkRanges,
+                into: &attrs
+            )
+        }
+        if let performanceDocumentID {
+            PerfTrace.noteLoadStage(
+                "样式/自动链接",
+                documentID: performanceDocumentID,
+                startedAt: autoLinksStartedAt
+            )
+        }
         return attrs
     }
 

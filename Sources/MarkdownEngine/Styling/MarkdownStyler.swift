@@ -146,8 +146,12 @@ enum MarkdownStyler {
         scopedRanges: [NSRange]? = nil,
         imageLoadRange: NSRange? = nil,
         configuration: MarkdownEditorConfiguration = .default,
-        presentationHandler: ((MarkdownPresentation) -> Void)? = nil
+        presentationHandler: ((MarkdownPresentation) -> Void)? = nil,
+        performanceDocumentID: String? = nil,
+        includeAutoLinks: Bool = true,
+        includeRenderedBlocks: Bool = true
     ) -> [StyledRange] {
+        let contextStartedAt = PerfTrace.timestamp()
         let tokens = precomputedTokens ?? MarkdownTokenizer.parseTokensViaAST(in: text, registry: configuration.extensionRegistry)
         let nsText = text as NSString
         let scopeBounds: (lo: Int, hi: Int)? = scopedRanges.flatMap { ranges in
@@ -181,6 +185,14 @@ enum MarkdownStyler {
             classified: classified,
             imageLoadRange: imageLoadRange
         )
+        if let performanceDocumentID {
+            PerfTrace.noteLoadStage(
+                "样式/上下文准备",
+                documentID: performanceDocumentID,
+                startedAt: contextStartedAt,
+                detail: "tokens=\(tokens.count)"
+            )
+        }
 
         var result: [StyledRange] = []
         // AST-native styler handles everything but NSImage rendering (incl. the composition fixes).
@@ -193,19 +205,40 @@ enum MarkdownStyler {
             wikiLinkIDProvider: wikiLinkIDProvider,
             scopedRanges: scopedRanges,
             precomputedBlocks: precomputedBlocks,
-            configuration: configuration
+            configuration: configuration,
+            performanceDocumentID: performanceDocumentID,
+            includeAutoLinks: includeAutoLinks
         )
         presentationHandler?(presentation)
         result += presentation.styledRanges
         let astMs = Double(DispatchTime.now().uptimeNanoseconds - astT0) / 1_000_000
         // NSImage rendering reuses the existing, proven machinery.
         let imgT0 = DispatchTime.now().uptimeNanoseconds
-        result += styleBlockLatex(ctx)
-        result += styleInlineLatex(ctx)
-        result += styleImageEmbeds(ctx)
-        result += styleImageLinks(ctx)
+        if includeRenderedBlocks {
+            result += styleBlockLatex(ctx)
+            result += styleInlineLatex(ctx)
+            result += styleImageEmbeds(ctx)
+            result += styleImageLinks(ctx)
+        }
         let imgMs = Double(DispatchTime.now().uptimeNanoseconds - imgT0) / 1_000_000
-        result += styleTables(ctx)
+        if let performanceDocumentID {
+            PerfTrace.noteLoadStage(
+                "样式/LaTeX 与图片",
+                documentID: performanceDocumentID,
+                startedAt: imgT0
+            )
+        }
+        let tablesStartedAt = PerfTrace.timestamp()
+        if includeRenderedBlocks {
+            result += styleTables(ctx)
+        }
+        if let performanceDocumentID {
+            PerfTrace.noteLoadStage(
+                "样式/表格",
+                documentID: performanceDocumentID,
+                startedAt: tablesStartedAt
+            )
+        }
         PerfTrace.note { "  styleAttributes: ast=\(String(format: "%.2f", astMs))ms latex+img4=\(String(format: "%.2f", imgMs))ms styledRanges=\(result.count)" }
         return result
     }

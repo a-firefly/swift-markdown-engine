@@ -404,6 +404,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
             context.coordinator.refreshActiveLinkCaretRect()
             context.coordinator.updateCodeBlockSelection(textView: textView)
             context.coordinator.scheduleImageViewportUpdate(in: textView)
+            textView.updateWideTableOverlays()
         }
         context.coordinator.scheduleImageViewportUpdate(in: textView)
         reconcileHeader(textView: textView, context: context)
@@ -633,26 +634,38 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         let font = NSFont(name: fontName, size: fontSize) ?? NSFont.systemFont(ofSize: fontSize)
         textView.font = font
         textView.baseFont = font
-        textView.recalcOverscroll(for: nsView)
-        (nsView as? ClampedScrollView)?.clampToInsets()
+        if !isNodeSwitch {
+            textView.recalcOverscroll(for: nsView)
+            (nsView as? ClampedScrollView)?.clampToInsets()
+        }
 
         // Sync coordinator's font fields BEFORE the rebuild so the helper
         // reads the current values from the View struct.
         context.coordinator.fontName = fontName
         context.coordinator.fontSize = fontSize
-        context.coordinator.rebuildTextStorageAndStyle(
+        let usesProgressiveStyling = context.coordinator.rebuildTextStorageAndStyle(
             textView,
             from: text,
-            invalidateLayout: isNodeSwitch || rawSourceModeChanged
+            invalidateLayout: isNodeSwitch || rawSourceModeChanged,
+            performanceDocumentID:
+                isNodeSwitch || !context.coordinator.didInitialFormatting
+                    ? documentId
+                    : nil
         )
-        textView.recalcOverscroll(for: nsView)
-        (nsView as? ClampedScrollView)?.clampToInsets()
-        // Height is measured now, so restore the saved offset; clampToInsets keeps
-        // it in range if the document got shorter.
-        if isNodeSwitch, let savedY = context.coordinator.scrollOffsets[documentId] {
-            nsView.contentView.scroll(to: NSPoint(x: nsView.contentView.bounds.origin.x, y: savedY))
-            nsView.reflectScrolledClipView(nsView.contentView)
+        if !usesProgressiveStyling {
+            textView.recalcOverscroll(for: nsView)
             (nsView as? ClampedScrollView)?.clampToInsets()
+            // Height is measured now, so restore the saved offset; clampToInsets
+            // keeps it in range if the document got shorter.
+            if isNodeSwitch,
+               let savedY = context.coordinator.scrollOffsets[documentId] {
+                nsView.contentView.scroll(to: NSPoint(
+                    x: nsView.contentView.bounds.origin.x,
+                    y: savedY
+                ))
+                nsView.reflectScrolledClipView(nsView.contentView)
+                (nsView as? ClampedScrollView)?.clampToInsets()
+            }
         }
         // Document rebuilds bypass textDidChange — re-derive emptiness here.
         textView.refreshPlaceholderVisibility()
@@ -699,6 +712,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         _ nsView: NSScrollView,
         coordinator: Coordinator
     ) {
+        coordinator.cancelProgressiveStyling()
         coordinator.imageViewportUpdateWorkItem?.cancel()
         coordinator.cancelActiveImageRequests()
         coordinator.wikiLinkActivationDispatcher.cancelPending()

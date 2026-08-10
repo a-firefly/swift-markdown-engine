@@ -10,6 +10,7 @@
 //  type in a short file, then a long one, and compare `total` for the same edit.
 //
 //  Toggle: set the env var MD_PERF=0 in the run scheme to silence.
+//  Note-load timing uses MD_NOTE_LOAD_PERF=0 as an independent toggle.
 //  Debug-only — the whole thing compiles out in Release.
 //  Remove before shipping (this file + the `PerfTrace.` call sites).
 //
@@ -19,6 +20,8 @@ import Foundation
 enum PerfTrace {
 #if DEBUG
     static var enabled = ProcessInfo.processInfo.environment["MD_PERF"] != "0"
+    static let noteLoadEnabled =
+        ProcessInfo.processInfo.environment["MD_NOTE_LOAD_PERF"] != "0"
     /// Opt-in for the sampled full-rebuild verifier asserts (wiki splice,
     /// backtick census, parse buffer). They run 3× O(doc) work synchronously
     /// on every 64th keystroke — periodic spikes that pollute the PERF
@@ -26,6 +29,7 @@ enum PerfTrace {
     static let verifyEnabled = ProcessInfo.processInfo.environment["MD_PERF_VERIFY"] == "1"
 #else
     static let enabled = false
+    static let noteLoadEnabled = false
     static let verifyEnabled = false
 #endif
 
@@ -131,5 +135,33 @@ enum PerfTrace {
     static func stamp(_ label: String, _ ms: Double, _ detail: @autoclosure () -> String = "") {
         guard enabled else { return }
         print(String(format: "⏱️ PERF %@ %.2fms %@", label, ms, detail()))
+    }
+
+    static func timestamp() -> UInt64 {
+        guard noteLoadEnabled else { return 0 }
+        return DispatchTime.now().uptimeNanoseconds
+    }
+
+    static func noteLoadStage(
+        _ stage: String,
+        documentID: String,
+        startedAt: UInt64,
+        detail: @autoclosure () -> String = ""
+    ) {
+        guard noteLoadEnabled else { return }
+        let elapsed = Double(
+            DispatchTime.now().uptimeNanoseconds - startedAt
+        ) / 1_000_000
+        let value = detail()
+        let suffix = value.isEmpty ? "" : " \(value)"
+        print(
+            String(
+                format: "⏱️ [笔记加载] id=%@ 阶段=%@ 耗时=%.2fms%@",
+                documentID,
+                stage,
+                elapsed,
+                suffix
+            )
+        )
     }
 }

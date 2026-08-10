@@ -90,6 +90,37 @@ public final class NativeTextViewCoordinator: NSObject, NSTextViewDelegate {
     var onInlinePreviewKey: ((InlinePreviewKey) -> Bool)?
     var onCodeBlockSelectionChange: (([CodeBlockSelection]) -> Void)?
     var didInitialFormatting: Bool = false
+    final class ProgressiveStyleSession {
+        let generation: UInt64
+        let documentID: String
+        let expectedParseGeneration: UInt64
+        let parsed: ParsedDocument
+        let ranges: [NSRange]
+        let firstDisplayStartedAt: UInt64
+        let startedAt: UInt64
+        var nextIndex = 0
+
+        init(
+            generation: UInt64,
+            documentID: String,
+            expectedParseGeneration: UInt64,
+            parsed: ParsedDocument,
+            ranges: [NSRange],
+            firstDisplayStartedAt: UInt64,
+            startedAt: UInt64
+        ) {
+            self.generation = generation
+            self.documentID = documentID
+            self.expectedParseGeneration = expectedParseGeneration
+            self.parsed = parsed
+            self.ranges = ranges
+            self.firstDisplayStartedAt = firstDisplayStartedAt
+            self.startedAt = startedAt
+        }
+    }
+    var progressiveStyleGeneration: UInt64 = 0
+    var progressiveStyleSession: ProgressiveStyleSession?
+    var progressiveStyleWorkItem: DispatchWorkItem?
     /// One-shot guard so `updateCodeBlockSelection` only forces a full-document layout once per document.
     var didEnsureLayoutForCurrentDocument: Bool = false
     var lastSyncedText: String

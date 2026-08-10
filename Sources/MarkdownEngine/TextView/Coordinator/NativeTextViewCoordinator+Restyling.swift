@@ -14,11 +14,15 @@ import AppKit
 
 extension NativeTextViewCoordinator {
     /// Atomically rebuilds contents + base attrs + Markdown styling from storage-form `text`.
+    @discardableResult
     func rebuildTextStorageAndStyle(
         _ textView: NSTextView,
         from text: String,
-        invalidateLayout: Bool = false
-    ) {
+        invalidateLayout: Bool = false,
+        performanceDocumentID: String? = nil
+    ) -> Bool {
+        cancelProgressiveStyling()
+        let rebuildStartedAt = PerfTrace.timestamp()
         // Storage is raw Markdown; only wiki links transform on display.
         // In raw source mode display IS storage — no transform, no metadata.
         let services = configuration.services
@@ -49,6 +53,12 @@ extension NativeTextViewCoordinator {
         backtickCensusNeedsRescan = false
         previousBacktickCount = MarkdownDetection.tripleBacktickCount(in: nsDisplay)
         let fullRange = NSRange(location: 0, length: nsDisplay.length)
+        let usesProgressiveStyling = !rawMode
+            && performanceDocumentID != nil
+            && nsDisplay.length >= 32_768
+        let initialStyleRange = usesProgressiveStyling
+            ? progressiveInitialRange(in: nsDisplay)
+            : fullRange
 
         let (baseFont, paragraph) = TextStylingService.makeBaseFontAndStyle(
             fontName: fontName,
@@ -78,7 +88,16 @@ extension NativeTextViewCoordinator {
             activeTokenIndices = []
             (textView as? NativeTextView)?.presentationInteractionRegions = []
         } else {
+            let parseStartedAt = PerfTrace.timestamp()
             let parsed = parsedDocument(for: displayText)
+            if let performanceDocumentID {
+                PerfTrace.noteLoadStage(
+                    "Markdown 解析",
+                    documentID: performanceDocumentID,
+                    startedAt: parseStartedAt,
+                    detail: "characters=\(nsDisplay.length) tokens=\(parsed.tokens.count)"
+                )
+            }
             let tokens = parsed.tokens
             // Hide caret from styling when read-only, else clicks reveal raw token syntax.
             let caretLocation = textView.isEditable ? textView.selectedRange().location : -1
@@ -90,6 +109,7 @@ extension NativeTextViewCoordinator {
             )
 
             var resolvedPresentation: MarkdownPresentation?
+            let styleGenerationStartedAt = PerfTrace.timestamp()
             let ranges = MarkdownStyler.styleAttributes(
                 text: displayText,
                 fontName: fontName,
@@ -104,13 +124,37 @@ extension NativeTextViewCoordinator {
                 wikiLinkIDProvider: { [weak self] range in self?.wikiLinkID(for: range) },
                 precomputedTokens: tokens,
                 classified: parsed.classified,
+                precomputedBlocks: parsed.blocks,
+                scopedRanges: usesProgressiveStyling
+                    ? [initialStyleRange]
+                    : nil,
                 imageLoadRange: NSRange(location: NSNotFound, length: 0),
                 configuration: configuration,
-                presentationHandler: { resolvedPresentation = $0 }
+                presentationHandler: { resolvedPresentation = $0 },
+                performanceDocumentID: performanceDocumentID,
+                includeAutoLinks: !usesProgressiveStyling,
+                includeRenderedBlocks: !usesProgressiveStyling
             )
+            if let performanceDocumentID {
+                PerfTrace.noteLoadStage(
+                    usesProgressiveStyling ? "首屏样式生成" : "样式生成",
+                    documentID: performanceDocumentID,
+                    startedAt: styleGenerationStartedAt,
+                    detail: "ranges=\(ranges.count) scope=\(initialStyleRange.length)"
+                )
+            }
+            let styleApplicationStartedAt = PerfTrace.timestamp()
             for (range, attrs) in ranges {
+                let appliedRange = usesProgressiveStyling
+                    ? NSIntersectionRange(range, initialStyleRange)
+                    : range
+                guard appliedRange.length > 0 else { continue }
                 for (key, value) in attrs {
-                    textView.textStorage?.addAttribute(key, value: value, range: range)
+                    textView.textStorage?.addAttribute(
+                        key,
+                        value: value,
+                        range: appliedRange
+                    )
                 }
             }
             if let nativeTextView = textView as? NativeTextView,
@@ -118,6 +162,14 @@ extension NativeTextViewCoordinator {
                 nativeTextView.applyInteractionPresentation(
                     resolvedPresentation,
                     documentLength: nsDisplay.length
+                )
+            }
+            if let performanceDocumentID {
+                PerfTrace.noteLoadStage(
+                    usesProgressiveStyling ? "首屏样式应用" : "样式应用",
+                    documentID: performanceDocumentID,
+                    startedAt: styleApplicationStartedAt,
+                    detail: "ranges=\(ranges.count)"
                 )
             }
         }
@@ -133,10 +185,41 @@ extension NativeTextViewCoordinator {
         )
 
         if let tlm = textView.textLayoutManager {
+            let layoutStartedAt = PerfTrace.timestamp()
             if invalidateLayout {
                 tlm.invalidateLayout(for: tlm.documentRange)
             }
-            tlm.ensureLayout(for: tlm.documentRange)
+            if usesProgressiveStyling,
+               let contentStorage = tlm.textContentManager
+                    as? NSTextContentStorage,
+               let textRange = TextStylingService.textRange(
+                    from: initialStyleRange,
+                    in: contentStorage
+               ) {
+                tlm.ensureLayout(for: textRange)
+            } else {
+                tlm.ensureLayout(for: tlm.documentRange)
+            }
+            if let performanceDocumentID {
+                PerfTrace.noteLoadStage(
+                    usesProgressiveStyling ? "首屏 TextKit 布局" : "TextKit 布局",
+                    documentID: performanceDocumentID,
+                    startedAt: layoutStartedAt,
+                    detail: "characters=\(usesProgressiveStyling ? initialStyleRange.length : nsDisplay.length)"
+                )
+            }
+        }
+
+        if usesProgressiveStyling,
+           let performanceDocumentID {
+            let parsed = parsedDocument(for: displayText)
+            startProgressiveStyling(
+                textView: textView,
+                documentID: performanceDocumentID,
+                text: nsDisplay,
+                parsed: parsed,
+                firstDisplayStartedAt: rebuildStartedAt
+            )
         }
 
         // Reconcile wide-table overlays after layout settles.
@@ -145,6 +228,209 @@ extension NativeTextViewCoordinator {
                 nativeTextView?.updateWideTableOverlays()
             }
         }
+        if let performanceDocumentID {
+            PerfTrace.noteLoadStage(
+                usesProgressiveStyling ? "编辑器首屏重建总计" : "编辑器全文重建总计",
+                documentID: performanceDocumentID,
+                startedAt: rebuildStartedAt,
+                detail: "characters=\(nsDisplay.length) scope=\(initialStyleRange.length)"
+            )
+        }
+        return usesProgressiveStyling
+    }
+
+    func cancelProgressiveStyling() {
+        progressiveStyleGeneration &+= 1
+        progressiveStyleWorkItem?.cancel()
+        progressiveStyleWorkItem = nil
+        progressiveStyleSession = nil
+    }
+
+    private func progressiveInitialRange(in text: NSString) -> NSRange {
+        let targetLength = min(text.length, 8_192)
+        return text.paragraphRange(for: NSRange(
+            location: 0,
+            length: targetLength
+        ))
+    }
+
+    private func progressiveStyleRanges(in text: NSString) -> [NSRange] {
+        let targetChunkLength = 4_096
+        var ranges: [NSRange] = []
+        var location = 0
+        while location < text.length {
+            let candidateLength = min(
+                targetChunkLength,
+                text.length - location
+            )
+            let range = text.paragraphRange(for: NSRange(
+                location: location,
+                length: candidateLength
+            ))
+            guard NSMaxRange(range) > location else { break }
+            ranges.append(NSRange(
+                location: location,
+                length: NSMaxRange(range) - location
+            ))
+            location = NSMaxRange(range)
+        }
+        return ranges
+    }
+
+    private func startProgressiveStyling(
+        textView: NSTextView,
+        documentID: String,
+        text: NSString,
+        parsed: ParsedDocument,
+        firstDisplayStartedAt: UInt64
+    ) {
+        progressiveStyleGeneration &+= 1
+        let session = ProgressiveStyleSession(
+            generation: progressiveStyleGeneration,
+            documentID: documentID,
+            expectedParseGeneration: parseGeneration,
+            parsed: parsed,
+            ranges: progressiveStyleRanges(in: text),
+            firstDisplayStartedAt: firstDisplayStartedAt,
+            startedAt: PerfTrace.timestamp()
+        )
+        progressiveStyleSession = session
+        scheduleProgressiveStylingAfterFirstDisplay(
+            in: textView,
+            session: session
+        )
+    }
+
+    /// 先把 SwiftUI/AppKit 当前事务中的首屏提交给窗口，再启动高成本分段。
+    /// 如果直接在 8ms 后处理首段，表格渲染可能在窗口首次 display 前占住主线程，
+    /// 导致“首屏重建”日志很快，但用户仍要等到首个重任务结束才看到正文。
+    private func scheduleProgressiveStylingAfterFirstDisplay(
+        in textView: NSTextView,
+        session: ProgressiveStyleSession
+    ) {
+        let workItem = DispatchWorkItem { [weak self, weak textView] in
+            guard let self,
+                  let textView,
+                  self.textView === textView,
+                  self.documentId == session.documentID,
+                  self.progressiveStyleSession === session,
+                  self.progressiveStyleGeneration == session.generation else {
+                return
+            }
+            self.progressiveStyleWorkItem = nil
+            textView.needsDisplay = true
+            textView.window?.displayIfNeeded()
+            PerfTrace.noteLoadStage(
+                "首屏提交窗口",
+                documentID: session.documentID,
+                startedAt: session.firstDisplayStartedAt
+            )
+            self.scheduleNextProgressiveStyleChunk(
+                in: textView,
+                session: session
+            )
+        }
+        progressiveStyleWorkItem = workItem
+        DispatchQueue.main.async(execute: workItem)
+    }
+
+    private func scheduleNextProgressiveStyleChunk(
+        in textView: NSTextView,
+        session: ProgressiveStyleSession
+    ) {
+        let workItem = DispatchWorkItem { [weak self, weak textView] in
+            guard let self,
+                  let textView,
+                  self.textView === textView,
+                  self.documentId == session.documentID,
+                  self.progressiveStyleSession === session,
+                  self.progressiveStyleGeneration == session.generation else {
+                return
+            }
+            self.progressiveStyleWorkItem = nil
+
+            guard self.parseGeneration == session.expectedParseGeneration else {
+                let currentText = textView.string as NSString
+                let parsed = self.parsedDocument(for: textView.string)
+                self.startProgressiveStyling(
+                    textView: textView,
+                    documentID: session.documentID,
+                    text: currentText,
+                    parsed: parsed,
+                    firstDisplayStartedAt: PerfTrace.timestamp()
+                )
+                return
+            }
+
+            guard session.nextIndex < session.ranges.count else {
+                self.finishProgressiveStyling(
+                    in: textView,
+                    session: session
+                )
+                return
+            }
+
+            let range = session.ranges[session.nextIndex]
+            session.nextIndex += 1
+            self.restyleTextView(
+                textView,
+                paragraphCandidates: [range],
+                tokens: session.parsed.tokens,
+                classified: session.parsed.classified,
+                blocks: session.parsed.blocks
+            )
+            if let layoutManager = textView.textLayoutManager,
+               let contentStorage = layoutManager.textContentManager
+                    as? NSTextContentStorage,
+               let textRange = TextStylingService.textRange(
+                    from: range,
+                    in: contentStorage
+               ) {
+                layoutManager.ensureLayout(for: textRange)
+            }
+            self.scheduleNextProgressiveStyleChunk(
+                in: textView,
+                session: session
+            )
+        }
+        progressiveStyleWorkItem = workItem
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + 0.008,
+            execute: workItem
+        )
+    }
+
+    private func finishProgressiveStyling(
+        in textView: NSTextView,
+        session: ProgressiveStyleSession
+    ) {
+        guard progressiveStyleSession === session else { return }
+        progressiveStyleSession = nil
+        progressiveStyleWorkItem = nil
+
+        if let nativeTextView = textView as? NativeTextView,
+           let scrollView = textView.enclosingScrollView {
+            nativeTextView.pendingFullLayoutMeasure = true
+            nativeTextView.recalcOverscroll(
+                for: scrollView,
+                debugTag: "progressiveStyleComplete"
+            )
+            if let savedY = scrollOffsets[session.documentID] {
+                scrollView.contentView.scroll(to: NSPoint(
+                    x: scrollView.contentView.bounds.origin.x,
+                    y: savedY
+                ))
+                scrollView.reflectScrolledClipView(scrollView.contentView)
+            }
+            (scrollView as? ClampedScrollView)?.clampToInsets()
+            nativeTextView.updateWideTableOverlays()
+        }
+        PerfTrace.noteLoadStage(
+            "渐进样式与布局完成",
+            documentID: session.documentID,
+            startedAt: session.startedAt,
+            detail: "chunks=\(session.ranges.count)"
+        )
     }
 
     func restyleTextView(

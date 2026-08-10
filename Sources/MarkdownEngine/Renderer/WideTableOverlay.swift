@@ -167,19 +167,21 @@ final class WideTableImageView: NSImageView {
 
 extension NativeTextView {
 
-    /// Coalesce overlay updates to one per runloop tick (resize fires bursts); first run is sync to avoid a load flash.
+    /// Debounce rebuild/resize/scroll bursts. A document switch used to run the
+    /// expensive reconcile synchronously while the overlay dictionary was still
+    /// empty, allowing several identical full-layout passes in consecutive ticks.
     func updateWideTableOverlays() {
-        if wideTableOverlays.isEmpty {
-            performWideTableOverlayUpdate()
-            return
-        }
-        if pendingWideTableOverlayUpdate { return }
-        pendingWideTableOverlayUpdate = true
-        DispatchQueue.main.async { [weak self] in
+        wideTableOverlayUpdateWorkItem?.cancel()
+        let workItem = DispatchWorkItem { [weak self] in
             guard let self else { return }
-            self.pendingWideTableOverlayUpdate = false
+            self.wideTableOverlayUpdateWorkItem = nil
             self.performWideTableOverlayUpdate()
         }
+        wideTableOverlayUpdateWorkItem = workItem
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + 0.016,
+            execute: workItem
+        )
     }
 
     /// Cheap per-frame overlay shift when the container moves the text view
@@ -229,37 +231,27 @@ extension NativeTextView {
         let host: NSView = breakout ? (superview ?? self) : self
         let viewWidth = host.bounds.width
 
+        ensureVisibleLayout()
+        let scanRange = wideTableOverlayScanRange(
+            layoutManager: tlm,
+            contentStorage: tcs,
+            documentLength: storage.length
+        )
         var seenSourceIDs: Set<Int> = []
-        let fullRange = NSRange(location: 0, length: storage.length)
-
-        // Cheap presence-check first: skip the full-document layout pass when
-        // the doc has no wide tables. enumerateAttribute stops on first hit —
-        // but a MISS walks every attribute run in the document (scheduled
-        // after each restyle), so stamp it when it gets slow.
-        let presenceT0 = DispatchTime.now().uptimeNanoseconds
-        var hasAnyWideTable = false
-        storage.enumerateAttribute(.scrollableBlockSourceID, in: fullRange, options: []) { value, _, stop in
-            if value is Int { hasAnyWideTable = true; stop.pointee = true }
-        }
-        let presenceMs = Double(DispatchTime.now().uptimeNanoseconds - presenceT0) / 1_000_000
-        if presenceMs > 0.3 {
-            PerfTrace.stamp("wideTableOverlay.presenceScan", presenceMs, "wide=\(hasAnyWideTable ? 1 : 0) docLen=\(storage.length)")
-        }
-        guard hasAnyWideTable else {
-            removeAllWideTableOverlays()
-            return
-        }
-
-        // Settle layout before measuring — stale fragments would yield wrong anchor Ys.
-        let overlayT0 = DispatchTime.now().uptimeNanoseconds
-        tlm.ensureLayout(for: tlm.documentRange)
-        PerfTrace.stamp("wideTableOverlay.ensureLayout(fullDoc)",
-                        Double(DispatchTime.now().uptimeNanoseconds - overlayT0) / 1_000_000,
-                        "docLen=\(storage.length)")
-
-        storage.enumerateAttribute(.scrollableBlockSourceID, in: fullRange, options: []) { value, attrRange, _ in
+        storage.enumerateAttribute(.scrollableBlockSourceID, in: scanRange, options: []) { value, effectiveRange, _ in
             guard let sourceID = value as? Int,
-                  let image = storage.attribute(.latexImage, at: attrRange.location, effectiveRange: nil) as? NSImage else { return }
+                  let image = storage.attribute(
+                    .latexImage,
+                    at: effectiveRange.location,
+                    effectiveRange: nil
+                  ) as? NSImage else { return }
+            let attrRange = (
+                storage.attribute(
+                    .scrollableBlockFullRange,
+                    at: effectiveRange.location,
+                    effectiveRange: nil
+                ) as? NSValue
+            )?.rangeValue ?? effectiveRange
             seenSourceIDs.insert(sourceID)
 
             if let start = tcs.location(tcs.documentRange.location, offsetBy: attrRange.location),
@@ -315,7 +307,50 @@ extension NativeTextView {
 
     /// Drop all overlays synchronously (file switch path).
     func removeAllWideTableOverlays() {
+        wideTableOverlayUpdateWorkItem?.cancel()
+        wideTableOverlayUpdateWorkItem = nil
         for (_, overlay) in wideTableOverlays { overlay.removeFromSuperview() }
         wideTableOverlays.removeAll()
+    }
+
+    /// Current viewport plus one viewport of character-range prefetch on each
+    /// side. Offscreen tables do not need NSScrollView overlays until scrolling
+    /// brings them near the viewport.
+    private func wideTableOverlayScanRange(
+        layoutManager: NSTextLayoutManager,
+        contentStorage: NSTextContentStorage,
+        documentLength: Int
+    ) -> NSRange {
+        guard documentLength > 0,
+              let viewportRange = layoutManager
+                .textViewportLayoutController
+                .viewportRange else {
+            return NSRange(location: 0, length: min(documentLength, 8_192))
+        }
+        let documentRange = contentStorage.documentRange
+        let location = min(
+            max(
+                0,
+                contentStorage.offset(
+                    from: documentRange.location,
+                    to: viewportRange.location
+                )
+            ),
+            documentLength
+        )
+        let visibleLength = contentStorage.offset(
+            from: viewportRange.location,
+            to: viewportRange.endLocation
+        )
+        let overscan = max(visibleLength, 1)
+        let lowerBound = max(0, location - overscan)
+        let upperBound = min(
+            documentLength,
+            location + visibleLength + overscan
+        )
+        return NSRange(
+            location: lowerBound,
+            length: max(0, upperBound - lowerBound)
+        )
     }
 }
