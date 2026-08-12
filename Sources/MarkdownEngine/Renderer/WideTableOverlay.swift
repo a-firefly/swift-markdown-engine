@@ -205,6 +205,7 @@ final class WideTableImageView: NSImageView {
             super.mouseDown(with: event)
             return
         }
+        textView.allowEditingFocus()
         textView.window?.makeFirstResponder(textView)
         textView.setSelectedRange(NSRange(location: location, length: 0))
     }

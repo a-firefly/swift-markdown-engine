@@ -37,12 +37,13 @@ extension NativeTextView {
     }
 
     func applyBlockImageCaretPolicy() {
-        let indicators = subviews.filter { type(of: $0) == NSTextInsertionIndicator.self }
+        let indicators = insertionIndicatorViews()
         guard !indicators.isEmpty else { return }
 
-        var hide = false
+        // 查看状态或失去焦点后必须停止闪烁，不能让图片光标修正重新显示它。
+        var hide = !presentsEditingCaret || window?.firstResponder !== self
         var resize = false
-        if let ts = textStorage {
+        if !hide, let ts = textStorage {
             let sel = selectedRange()
             if sel.length != 0 || sel.location > ts.length {
                 hide = true
@@ -62,10 +63,19 @@ extension NativeTextView {
             }
         }
 
-        for sub in indicators {
-            if !hide && resize { resizeIndicatorToLayoutCaret(sub) }
-            if sub.isHidden != hide { sub.isHidden = hide }
+        for indicator in indicators {
+            // 只设置 isHidden 会被闪烁定时器覆盖，displayMode 才能稳定停掉光标。
+            let displayMode: NSTextInsertionIndicator.DisplayMode = hide ? .hidden : .automatic
+            if indicator.displayMode != displayMode {
+                indicator.displayMode = displayMode
+            }
+            if !hide && resize { resizeIndicatorToLayoutCaret(indicator) }
+            if indicator.isHidden != hide { indicator.isHidden = hide }
         }
+    }
+
+    func insertionIndicatorViews() -> [NSTextInsertionIndicator] {
+        subviews.compactMap { $0 as? NSTextInsertionIndicator }
     }
 
     /// After collapsed→visible, the indicator frame stays at image height; snap it to the layout manager's actual caret rect.
@@ -88,7 +98,7 @@ extension NativeTextView {
               !caretUsesCollapsedBlockImageLayout(),
               let font = effectiveCaretFont() else { return }
 
-        for indicator in subviews where type(of: indicator) == NSTextInsertionIndicator.self && !indicator.isHidden {
+        for indicator in insertionIndicatorViews() where !indicator.isHidden {
             let lineFrame = layoutCaretRect() ?? indicator.frame
             let desired = CaretGeometry.fontSizedFrame(
                 indicatorFrame: indicator.frame,
@@ -178,7 +188,7 @@ extension NativeTextView {
 
     /// FB22524198: AppKit drops the trailing-`\n` caret onto the previous line's top — snap it to `lastLineMaxY + paragraphSpacing` instead. (Companion to FB15131180; this one fixes Y, the other fixes height.)
     func fixPhantomTrailingCaret() {
-        if let indicator = subviews.first(where: { type(of: $0) == NSTextInsertionIndicator.self }),
+        if let indicator = insertionIndicatorViews().first,
            observedCaretIndicator !== indicator {
             caretIndicatorObservation?.invalidate()
             observedCaretIndicator = indicator

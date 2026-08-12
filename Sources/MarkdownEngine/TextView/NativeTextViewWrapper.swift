@@ -71,6 +71,10 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
     public var documentId: String
     /// When `false` the editor renders read-only with no caret.
     public var isEditable: Bool
+    /// When `true`, the initial document and every regular document switch are
+    /// shown without an insertion point. A body click enters editing; explicit
+    /// focus requests may still enter editing programmatically.
+    public var viewFirst: Bool
     /// One-shot request that makes the editor first responder after mounting or
     /// switching documents. Reusing the same identifier is idempotent.
     public var focusRequestID: UUID?
@@ -155,6 +159,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         fontSize: CGFloat = 16,
         documentId: String = "default",
         isEditable: Bool = true,
+        viewFirst: Bool = false,
         focusRequestID: UUID? = nil,
         onPasteImage: ((NSPasteboard) -> String?)? = nil,
         onDropFiles: (([URL]) -> [String])? = nil,
@@ -184,6 +189,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         self.fontSize = fontSize
         self.documentId = documentId
         self.isEditable = isEditable
+        self.viewFirst = viewFirst
         self.focusRequestID = focusRequestID
         self.onPasteImage = onPasteImage
         self.onDropFiles = onDropFiles
@@ -245,6 +251,10 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
 
         // Let NSTextView auto-initialize its own TextKit 2 stack via init(frame:).
         let textView = NativeTextView(frame: .zero)
+        textView.requiresUserInteractionForFocus = viewFirst
+        if viewFirst {
+            textView.requireUserInteractionBeforeEditing()
+        }
 
         // Configure the auto-created text container.
         guard let textContainer = textView.textContainer,
@@ -421,8 +431,22 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         context.coordinator.scheduleFocusRequest(focusRequestID, in: textView)
         reconcileHeader(textView: textView, context: context)
 
+        // 聚焦策略必须在所有快速返回之前同步，文档正文相同时也要正确切换状态。
+        textView.requiresUserInteractionForFocus = viewFirst
+        if !viewFirst {
+            textView.allowEditingFocus()
+        }
+
         let isNodeSwitch = context.coordinator.documentId != documentId
         if isNodeSwitch {
+            // Do this before any update fast-path can return. Two notes may
+            // have identical text, and pending replacements also return early;
+            // both are still real document switches that must enter viewing.
+            if viewFirst {
+                context.coordinator.enterViewingStateForDocumentSwitch(
+                    from: textView
+                )
+            }
             context.coordinator.cancelActiveImageRequests()
             context.coordinator.wikiLinkActivationDispatcher.cancelPending()
             textView.clearWikiLinkHover()

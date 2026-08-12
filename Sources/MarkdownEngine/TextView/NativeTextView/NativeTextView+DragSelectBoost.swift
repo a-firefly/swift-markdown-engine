@@ -12,6 +12,12 @@ import AppKit
 
 extension NativeTextView {
     override func mouseDown(with event: NSEvent) {
+        // This is a direct body interaction, so a view-first editor may now
+        // become first responder. AppKit can attempt focus before dispatching
+        // mouseDown; after that attempt is rejected by the viewing gate it
+        // does not reliably retry inside `super.mouseDown`, so retry here.
+        allowEditingFocus()
+        window?.makeFirstResponder(self)
         clearWikiLinkHover()
         // Was the click point on a link? Captured before super.mouseDown, which
         // may park the caret elsewhere. Used to rescue a dropped link click.

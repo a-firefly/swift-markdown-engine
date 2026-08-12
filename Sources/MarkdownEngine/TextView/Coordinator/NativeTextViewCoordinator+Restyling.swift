@@ -105,13 +105,17 @@ extension NativeTextViewCoordinator {
                 )
             }
             let tokens = parsed.tokens
-            // Hide caret from styling when read-only, else clicks reveal raw token syntax.
-            let caretLocation = textView.isEditable ? textView.selectedRange().location : -1
+            // View-first documents stay in rendered presentation until the
+            // user explicitly enters editing, just like read-only documents.
+            let presentsEditingCaret = presentsEditingCaret(in: textView)
+            let caretLocation = presentsEditingCaret
+                ? textView.selectedRange().location
+                : -1
             activeTokenIndices = activeTokenIndices(
                 parsed: parsed,
                 selection: textView.selectedRange(),
                 in: nsDisplay,
-                suppressed: !textView.isEditable
+                suppressed: !presentsEditingCaret
             )
 
             var resolvedPresentation: MarkdownPresentation?
@@ -600,6 +604,7 @@ extension NativeTextViewCoordinator {
             layoutBridge: layoutBridge,
             configuration: configuration
         )
+        let presentsEditingCaret = presentsEditingCaret(in: textView)
 
         TextStylingService.restyle(
             textView: textView,
@@ -607,7 +612,9 @@ extension NativeTextViewCoordinator {
             paragraphCandidates: paragraphCandidates,
             baseFont: baseFont,
             paragraphStyle: paragraphStyle,
-            caretLocation: textView.isEditable ? textView.selectedRange().location : -1,
+            caretLocation: presentsEditingCaret
+                ? textView.selectedRange().location
+                : -1,
             activeTokenIndices: activeTokenIndices,
             wikiLinkIDProvider: { [weak self] range in
                 self?.wikiLinkID(for: range)
@@ -803,7 +810,7 @@ extension NativeTextViewCoordinator {
             parsed: parsed,
             selection: textView.selectedRange(),
             in: nsText,
-            suppressed: !textView.isEditable
+            suppressed: !presentsEditingCaret(in: textView)
         )
         restyleTextView(textView, paragraphCandidates: paragraphs, tokens: tokens,
                         classified: parsed.classified, blocks: parsed.blocks)

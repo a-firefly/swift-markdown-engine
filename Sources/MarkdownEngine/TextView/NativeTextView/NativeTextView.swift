@@ -69,6 +69,11 @@ final class NativeTextView: NSTextView {
     var activeKeyEventModifierFlags: NSEvent.ModifierFlags?
     weak var layoutBridge: LayoutBridge?
     var baseFont: NSFont = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+    /// When enabled by an embedder, mounting or switching a document must not
+    /// let AppKit automatically focus this reusable text view. A direct body
+    /// click or an explicit focus request unlocks first-responder eligibility.
+    var requiresUserInteractionForFocus = false
+    var allowsEditingFocus = true
     /// Latest AST-projected interaction map, maintained alongside scoped restyles.
     var presentationInteractionRegions: [InteractionRegion] = []
     /// A rendered image selected as one atomic block. While this matches the
@@ -109,6 +114,33 @@ final class NativeTextView: NSTextView {
     var wideTableOverlays: [Int: WideTableOverlay] = [:]
     /// Persisted horizontal scroll offset per wide table; survives restyles.
     var tableHorizontalScrollOffsets: [Int: CGFloat] = [:]
+
+    override var acceptsFirstResponder: Bool {
+        super.acceptsFirstResponder
+            && (!requiresUserInteractionForFocus || allowsEditingFocus)
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        guard !requiresUserInteractionForFocus || allowsEditingFocus else {
+            return false
+        }
+        return super.becomeFirstResponder()
+    }
+
+    func allowEditingFocus() {
+        allowsEditingFocus = true
+    }
+
+    func requireUserInteractionBeforeEditing() {
+        guard requiresUserInteractionForFocus else { return }
+        allowsEditingFocus = false
+        applyBlockImageCaretPolicy()
+    }
+
+    var presentsEditingCaret: Bool {
+        isEditable
+            && (!requiresUserInteractionForFocus || allowsEditingFocus)
+    }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()

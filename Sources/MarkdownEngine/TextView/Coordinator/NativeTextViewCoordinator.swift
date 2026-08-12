@@ -346,6 +346,11 @@ public final class NativeTextViewCoordinator: NSObject, NSTextViewDelegate {
         _text
     }
 
+    func presentsEditingCaret(in textView: NSTextView) -> Bool {
+        (textView as? NativeTextView)?.presentsEditingCaret
+            ?? textView.isEditable
+    }
+
     /// Defer until SwiftUI has attached the representable to a window and the
     /// synchronous document rebuild in `updateNSView` has completed.
     func scheduleFocusRequest(_ requestID: UUID?, in textView: NSTextView) {
@@ -368,12 +373,21 @@ public final class NativeTextViewCoordinator: NSObject, NSTextViewDelegate {
             return false
         }
 
+        (textView as? NativeTextView)?.allowEditingFocus()
         if textView.string.isEmpty {
             textView.setSelectedRange(NSRange(location: 0, length: 0))
         }
         guard window.makeFirstResponder(textView) else { return false }
         lastHandledFocusRequestID = requestID
         return true
+    }
+
+    /// 普通文档切换进入查看状态；正文点击或显式聚焦请求可重新进入编辑。
+    func enterViewingStateForDocumentSwitch(from textView: NSTextView) {
+        (textView as? NativeTextView)?.requireUserInteractionBeforeEditing()
+        guard let window = textView.window,
+              window.firstResponder === textView else { return }
+        window.makeFirstResponder(nil)
     }
 
     /// (Re)register the syntax-highlighter appearance observer; idempotent and unsubscribes on nil.
