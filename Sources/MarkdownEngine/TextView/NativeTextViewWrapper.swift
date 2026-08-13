@@ -406,7 +406,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         }
         NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: scrollView.contentView, queue: nil) { _ in
             textView.clearWikiLinkHover()
-            textView.ensureVisibleLayout()
+            textView.refreshViewportRenderingSurfaces()
             if context.coordinator.isWritingToolsActive {
                 context.coordinator.fixWritingToolsChildWindowIfNeeded(textView: textView)
             }

@@ -487,5 +487,17 @@ extension NativeTextView {
         tlm.enumerateTextLayoutFragments(from: tlm.documentRange.location, options: [.ensuresLayout]) { fragment in
             fragment.layoutFragmentFrame.minY <= visBot
         }
+        // 文本视图嵌套在 NativeTextViewContainer 中，并非滚动视图的 documentView。
+        // 因此祖先 NSClipView 滚动时，NSTextView 不一定会推进自己的视口控制器。
+        // 上面的 ensureLayout 只生成几何布局，不会给新视口安装渲染表面；旧表面
+        // 被回收后，长文档就会在正常内容与白屏区间之间交替显示。
+        tlm.textViewportLayoutController.layoutViewport()
+    }
+
+    /// 祖先滚动视图移动时只更新 TextKit 2 的渲染视口。
+    /// 纯滚动不会改变已经稳定的段落几何，因此不能复用 ensureVisibleLayout 的
+    /// 文档头部遍历；否则越接近文档末尾，每个向下滚动事件的工作量越大。
+    func refreshViewportRenderingSurfaces() {
+        textLayoutManager?.textViewportLayoutController.layoutViewport()
     }
 }

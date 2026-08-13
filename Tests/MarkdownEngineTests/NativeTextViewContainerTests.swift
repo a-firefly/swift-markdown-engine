@@ -154,4 +154,45 @@ struct NativeTextViewContainerTests {
         #expect(stack.textView.frame.width == 1000)
         #expect(stack.textView.frame.origin.x == 0)
     }
+
+    @Test func ancestorScrollAdvancesTextKitViewport() throws {
+        let stack = makeStack()
+        let source = (0..<2_056).map { index in
+            "第 \(index) 行会议记录：确认负责人、完成时间和下一步安排。"
+        }.joined(separator: "\n")
+        stack.textView.string = source
+        stack.textView.installMarkdownViewportLayoutDelegate()
+        let layoutManager = try #require(stack.textView.textLayoutManager)
+        let contentStorage = try #require(
+            layoutManager.textContentManager as? NSTextContentStorage
+        )
+        layoutManager.ensureLayout(for: layoutManager.documentRange)
+        stack.textView.pendingFullLayoutMeasure = true
+        stack.textView.recalcOverscroll(for: stack.scrollView)
+
+        let controller = layoutManager.textViewportLayoutController
+        controller.layoutViewport()
+        let initialRange = try #require(controller.viewportRange)
+        let initialLocation = contentStorage.offset(
+            from: contentStorage.documentRange.location,
+            to: initialRange.location
+        )
+        let maximumY = stack.container.scrollableContentHeight
+            - stack.scrollView.contentView.bounds.height
+        #expect(maximumY > 10_000)
+
+        stack.scrollView.contentView.scroll(to: NSPoint(
+            x: 0,
+            y: maximumY * 0.75
+        ))
+        stack.scrollView.reflectScrolledClipView(stack.scrollView.contentView)
+        stack.textView.refreshViewportRenderingSurfaces()
+
+        let scrolledRange = try #require(controller.viewportRange)
+        let scrolledLocation = contentStorage.offset(
+            from: contentStorage.documentRange.location,
+            to: scrolledRange.location
+        )
+        #expect(scrolledLocation > initialLocation)
+    }
 }

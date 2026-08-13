@@ -280,7 +280,9 @@ extension NativeTextView {
         let host: NSView = breakout ? (superview ?? self) : self
         let viewWidth = host.bounds.width
 
-        ensureVisibleLayout()
+        // 这条路径会在滚动期间逐帧执行；段落几何由样式/编辑路径负责稳定，
+        // 此处只需让视口范围跟上祖先 NSClipView，不能从文档头部重复遍历。
+        refreshViewportRenderingSurfaces()
         let scanRange = wideTableOverlayScanRange(
             layoutManager: tlm,
             contentStorage: tcs,
