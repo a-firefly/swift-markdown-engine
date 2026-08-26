@@ -25,6 +25,7 @@ enum BlockImageViewportGeometry {
 final class MarkdownViewportLayoutDelegate: NSObject, NSTextViewportLayoutControllerDelegate {
     weak var originalDelegate: (any NSTextViewportLayoutControllerDelegate)?
     weak var textView: NativeTextView?
+    var onDidLayout: (() -> Void)?
 
     init(
         originalDelegate: (any NSTextViewportLayoutControllerDelegate)?,
@@ -70,6 +71,7 @@ final class MarkdownViewportLayoutDelegate: NSObject, NSTextViewportLayoutContro
         originalDelegate?.textViewportLayoutControllerDidLayout?(
             textViewportLayoutController
         )
+        onDidLayout?()
     }
 }
 

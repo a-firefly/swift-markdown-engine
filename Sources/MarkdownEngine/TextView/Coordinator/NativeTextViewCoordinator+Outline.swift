@@ -47,6 +47,7 @@ extension NativeTextViewCoordinator {
             return
         }
         scheduleOutlineDelivery(snapshot)
+        scheduleActiveOutlineUpdate()
     }
 
     private func scheduleOutlineDelivery(

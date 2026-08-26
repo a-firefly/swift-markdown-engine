@@ -69,6 +69,26 @@ public struct MarkdownOutlineSnapshot: Equatable, Sendable {
     }
 }
 
+/// A one-shot request to reveal a heading without moving the editor selection.
+public struct MarkdownEditorScrollRequest: Equatable, Sendable {
+    public let id: UUID
+    public let anchor: MarkdownOutlineAnchor
+    public let topPadding: CGFloat
+    public let animated: Bool
+
+    public init(
+        id: UUID = UUID(),
+        anchor: MarkdownOutlineAnchor,
+        topPadding: CGFloat = 0,
+        animated: Bool = true
+    ) {
+        self.id = id
+        self.anchor = anchor
+        self.topPadding = topPadding
+        self.animated = animated
+    }
+}
+
 /// Revision-independent projection used to decide whether a public snapshot
 /// actually changed. Keeping it internal prevents embedders from manufacturing
 /// parser results while still giving the coordinator a cheap equality key.

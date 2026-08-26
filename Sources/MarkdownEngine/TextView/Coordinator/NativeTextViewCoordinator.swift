@@ -94,6 +94,16 @@ public final class NativeTextViewCoordinator: NSObject, NSTextViewDelegate {
     var outlinePublisher = MarkdownOutlinePublisher()
     var lastProjectedOutlineDocumentID: String?
     var lastProjectedOutlineParsedVersion: UInt64?
+    /// Reports the heading intersecting the viewport's reading reference line.
+    var onActiveOutlineAnchorChange: ((MarkdownOutlineAnchor?) -> Void)?
+    var lastReportedActiveOutlineAnchor: MarkdownOutlineAnchor?
+    var hasReportedActiveOutlineAnchor = false
+    var activeOutlineUpdateWorkItem: DispatchWorkItem?
+    var activeOutlineUpdateGeneration: UInt64 = 0
+    var pendingOutlineScrollRequest: MarkdownEditorScrollRequest?
+    var outlineScrollWorkItem: DispatchWorkItem?
+    var outlineScrollAttemptCount = 0
+    var lastHandledScrollRequestID: UUID?
     var didInitialFormatting: Bool = false
     final class ProgressiveStyleSession {
         let generation: UInt64

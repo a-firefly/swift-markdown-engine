@@ -123,6 +123,13 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
     /// `documentId`. The callback is delivered asynchronously on the main
     /// queue so embedders may safely update SwiftUI state.
     public var onOutlineChange: ((MarkdownOutlineSnapshot) -> Void)?
+    /// One-shot semantic heading reveal request. Reusing an identifier is
+    /// idempotent; stale document, revision, or heading anchors are rejected.
+    public var outlineScrollRequest: MarkdownEditorScrollRequest?
+    /// Fires when the viewport reading line enters another outline section.
+    /// `nil` means the viewport is before the first heading or no heading is
+    /// currently available.
+    public var onActiveOutlineAnchorChange: ((MarkdownOutlineAnchor?) -> Void)?
     /// Fires after the user toggles any of the three spell/grammar/auto-correction
     /// menu items. Embedders persist the policy and pass it back via
     /// ``MarkdownEditorConfiguration/spellChecking`` on next launch.
@@ -180,6 +187,8 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         onInlinePreviewKey: ((InlinePreviewKey) -> Bool)? = nil,
         onCodeBlockSelectionChange: (([CodeBlockSelection]) -> Void)? = nil,
         onOutlineChange: ((MarkdownOutlineSnapshot) -> Void)? = nil,
+        outlineScrollRequest: MarkdownEditorScrollRequest? = nil,
+        onActiveOutlineAnchorChange: ((MarkdownOutlineAnchor?) -> Void)? = nil,
         onSpellCheckingPolicyChanged: ((SpellCheckingPolicy) -> Void)? = nil,
         placeholder: NSAttributedString? = nil,
         header: AnyView? = nil,
@@ -211,6 +220,8 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         self.onInlinePreviewKey = onInlinePreviewKey
         self.onCodeBlockSelectionChange = onCodeBlockSelectionChange
         self.onOutlineChange = onOutlineChange
+        self.outlineScrollRequest = outlineScrollRequest
+        self.onActiveOutlineAnchorChange = onActiveOutlineAnchorChange
         self.onSpellCheckingPolicyChanged = onSpellCheckingPolicyChanged
         self.placeholder = placeholder
         self.header = header
@@ -346,6 +357,10 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         container.addSubview(textView)
         scrollView.documentView = container
         textView.installMarkdownViewportLayoutDelegate()
+        textView.viewportLayoutDelegateProxy?.onDidLayout = {
+            [weak coordinator = context.coordinator] in
+            coordinator?.scheduleActiveOutlineUpdate()
+        }
         // Force full-document layout at init so paragraph heights are known
         // upfront; otherwise TextKit 2 viewport layout causes scroll drift.
         textLayoutManager.ensureLayout(for: textLayoutManager.documentRange)
@@ -366,6 +381,9 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         context.coordinator.onInlinePreviewKey = onInlinePreviewKey
         context.coordinator.onCodeBlockSelectionChange = onCodeBlockSelectionChange
         context.coordinator.updateOutlineHandler(onOutlineChange)
+        context.coordinator.updateActiveOutlineHandler(
+            onActiveOutlineAnchorChange
+        )
 
         textView.recalcOverscroll(for: scrollView)
         textView.setPlaceholder(placeholder)
@@ -423,11 +441,17 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
             context.coordinator.refreshActiveLinkCaretRect()
             context.coordinator.updateCodeBlockSelection(textView: textView)
             context.coordinator.scheduleImageViewportUpdate(in: textView)
+            context.coordinator.scheduleActiveOutlineUpdate()
             textView.updateWideTableOverlays()
         }
         context.coordinator.scheduleImageViewportUpdate(in: textView)
         reconcileHeader(textView: textView, context: context)
         context.coordinator.scheduleFocusRequest(focusRequestID, in: textView)
+        context.coordinator.scheduleOutlineScrollRequest(
+            outlineScrollRequest,
+            in: textView
+        )
+        context.coordinator.scheduleActiveOutlineUpdate()
         return scrollView
     }
 
@@ -438,6 +462,9 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
             isWikiLinkActive: $isWikiLinkActive
         )
         context.coordinator.updateOutlineHandler(onOutlineChange)
+        context.coordinator.updateActiveOutlineHandler(
+            onActiveOutlineAnchorChange
+        )
         context.coordinator.scheduleFocusRequest(focusRequestID, in: textView)
         reconcileHeader(textView: textView, context: context)
 
@@ -460,6 +487,9 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
             context.coordinator.cancelActiveImageRequests()
             context.coordinator.wikiLinkActivationDispatcher.cancelPending()
             textView.clearWikiLinkHover()
+            context.coordinator.prepareForOutlineDocumentSwitch(
+                to: documentId
+            )
         }
         context.coordinator.wikiLinkActivationDispatcher.onActivate = onWikiLinkActivate
         context.coordinator.onWikiLinkHover = onWikiLinkHover
@@ -506,6 +536,10 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
             // change while Writing Tools is active won't take effect until the
             // session ends. WT sessions are transient and height-mode switches
             // during one are not a supported use case.
+            context.coordinator.scheduleOutlineScrollRequest(
+                outlineScrollRequest,
+                in: textView
+            )
             return
         }
 
@@ -610,7 +644,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         textView.isSelectable = true
         textView.insertionPointColor = isEditable ? context.coordinator.configuration.theme.bodyText : .clear
         let fontChanged = (context.coordinator.fontName != fontName) || (context.coordinator.fontSize != fontSize)
-        if let pendingInlineReplacement {
+        if let pendingInlineReplacement, !isNodeSwitch {
             if pendingInlineReplacement.documentId == documentId,
                context.coordinator.lastAppliedInlineReplacementID != pendingInlineReplacement.id {
                 context.coordinator.applyInlineReplacement(pendingInlineReplacement, to: textView)
@@ -620,11 +654,20 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
                     self.pendingInlineReplacement = nil
                 }
             }
+            context.coordinator.scheduleOutlineScrollRequest(
+                outlineScrollRequest,
+                in: textView
+            )
             return
         }
         if context.coordinator.didInitialFormatting
             && context.coordinator.lastSyncedText == text
-            && !fontChanged {
+            && !fontChanged
+            && !isNodeSwitch {
+            context.coordinator.scheduleOutlineScrollRequest(
+                outlineScrollRequest,
+                in: textView
+            )
             return
         }
         if fontChanged {
@@ -708,6 +751,26 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
             context.coordinator.scheduleImageViewportUpdate(in: textView)
         }
 
+        // A replacement addressed to the incoming document must wait until the
+        // shared NSTextView has actually switched documents. Applying it on the
+        // early path would mutate the outgoing document and skip the switch.
+        if isNodeSwitch, let pendingInlineReplacement {
+            if pendingInlineReplacement.documentId == documentId,
+               context.coordinator.lastAppliedInlineReplacementID
+                    != pendingInlineReplacement.id {
+                context.coordinator.applyInlineReplacement(
+                    pendingInlineReplacement,
+                    to: textView
+                )
+            }
+            DispatchQueue.main.async {
+                if self.pendingInlineReplacement?.id
+                    == pendingInlineReplacement.id {
+                    self.pendingInlineReplacement = nil
+                }
+            }
+        }
+
         context.coordinator.onCaretRectChange = onCaretRectChange
         context.coordinator.onWikiLinkHover = onWikiLinkHover
         context.coordinator.onBuildContextMenu = onBuildContextMenu
@@ -718,6 +781,14 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         context.coordinator.onInlinePreviewKey = onInlinePreviewKey
         context.coordinator.onCodeBlockSelectionChange = onCodeBlockSelectionChange
         context.coordinator.updateOutlineHandler(onOutlineChange)
+        context.coordinator.updateActiveOutlineHandler(
+            onActiveOutlineAnchorChange
+        )
+        context.coordinator.scheduleOutlineScrollRequest(
+            outlineScrollRequest,
+            in: textView
+        )
+        context.coordinator.scheduleActiveOutlineUpdate()
         context.coordinator.didInitialFormatting = true
     }
 
@@ -736,6 +807,9 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         coordinator.lastWikiFingerprint = configuration.services.wikiLinks.fingerprint()
         coordinator.onCodeBlockSelectionChange = onCodeBlockSelectionChange
         coordinator.updateOutlineHandler(onOutlineChange)
+        coordinator.updateActiveOutlineHandler(
+            onActiveOutlineAnchorChange
+        )
         coordinator.onInlinePreviewKey = onInlinePreviewKey
         coordinator.userPrefersContinuousSpellChecking = configuration.spellChecking.continuousSpellChecking
         coordinator.userPrefersGrammarChecking = configuration.spellChecking.grammarChecking
@@ -752,9 +826,12 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         coordinator.imageViewportUpdateWorkItem?.cancel()
         coordinator.cancelActiveImageRequests()
         coordinator.wikiLinkActivationDispatcher.cancelPending()
+        coordinator.cancelOutlineNavigation()
         nsView.nativeTextView?.clearWikiLinkHover()
+        nsView.nativeTextView?.viewportLayoutDelegateProxy?.onDidLayout = nil
         coordinator.onWikiLinkHover = nil
         coordinator.onOutlineChange = nil
+        coordinator.onActiveOutlineAnchorChange = nil
     }
 }
 // MARK: - Scrolling header view
