@@ -89,6 +89,11 @@ public final class NativeTextViewCoordinator: NSObject, NSTextViewDelegate {
     var onInlineSelectionChange: ((InlineSelectionState?) -> Void)?
     var onInlinePreviewKey: ((InlinePreviewKey) -> Bool)?
     var onCodeBlockSelectionChange: (([CodeBlockSelection]) -> Void)?
+    /// Publishes immutable H1-H6 snapshots for an embedder-owned outline UI.
+    var onOutlineChange: ((MarkdownOutlineSnapshot) -> Void)?
+    var outlinePublisher = MarkdownOutlinePublisher()
+    var lastProjectedOutlineDocumentID: String?
+    var lastProjectedOutlineParsedVersion: UInt64?
     var didInitialFormatting: Bool = false
     final class ProgressiveStyleSession {
         let generation: UInt64

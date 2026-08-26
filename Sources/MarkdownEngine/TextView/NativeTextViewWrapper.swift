@@ -117,6 +117,12 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
     /// Fires when the set of visible code blocks changes, so embedders can
     /// overlay copy buttons (see ``CodeBlockButton``).
     public var onCodeBlockSelectionChange: (([CodeBlockSelection]) -> Void)?
+    /// Fires when the current document's semantic H1-H6 outline changes.
+    ///
+    /// Snapshots use display-text UTF-16 ranges and are bound to the supplied
+    /// `documentId`. The callback is delivered asynchronously on the main
+    /// queue so embedders may safely update SwiftUI state.
+    public var onOutlineChange: ((MarkdownOutlineSnapshot) -> Void)?
     /// Fires after the user toggles any of the three spell/grammar/auto-correction
     /// menu items. Embedders persist the policy and pass it back via
     /// ``MarkdownEditorConfiguration/spellChecking`` on next launch.
@@ -173,6 +179,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         onInlineSelectionChange: ((InlineSelectionState?) -> Void)? = nil,
         onInlinePreviewKey: ((InlinePreviewKey) -> Bool)? = nil,
         onCodeBlockSelectionChange: (([CodeBlockSelection]) -> Void)? = nil,
+        onOutlineChange: ((MarkdownOutlineSnapshot) -> Void)? = nil,
         onSpellCheckingPolicyChanged: ((SpellCheckingPolicy) -> Void)? = nil,
         placeholder: NSAttributedString? = nil,
         header: AnyView? = nil,
@@ -203,6 +210,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         self.onInlineSelectionChange = onInlineSelectionChange
         self.onInlinePreviewKey = onInlinePreviewKey
         self.onCodeBlockSelectionChange = onCodeBlockSelectionChange
+        self.onOutlineChange = onOutlineChange
         self.onSpellCheckingPolicyChanged = onSpellCheckingPolicyChanged
         self.placeholder = placeholder
         self.header = header
@@ -357,6 +365,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         context.coordinator.onInlineSelectionChange = onInlineSelectionChange
         context.coordinator.onInlinePreviewKey = onInlinePreviewKey
         context.coordinator.onCodeBlockSelectionChange = onCodeBlockSelectionChange
+        context.coordinator.updateOutlineHandler(onOutlineChange)
 
         textView.recalcOverscroll(for: scrollView)
         textView.setPlaceholder(placeholder)
@@ -428,6 +437,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
             text: $text,
             isWikiLinkActive: $isWikiLinkActive
         )
+        context.coordinator.updateOutlineHandler(onOutlineChange)
         context.coordinator.scheduleFocusRequest(focusRequestID, in: textView)
         reconcileHeader(textView: textView, context: context)
 
@@ -707,6 +717,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         context.coordinator.onInlineSelectionChange = onInlineSelectionChange
         context.coordinator.onInlinePreviewKey = onInlinePreviewKey
         context.coordinator.onCodeBlockSelectionChange = onCodeBlockSelectionChange
+        context.coordinator.updateOutlineHandler(onOutlineChange)
         context.coordinator.didInitialFormatting = true
     }
 
@@ -724,6 +735,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         coordinator.lastImageFingerprint = configuration.services.images.fingerprint()
         coordinator.lastWikiFingerprint = configuration.services.wikiLinks.fingerprint()
         coordinator.onCodeBlockSelectionChange = onCodeBlockSelectionChange
+        coordinator.updateOutlineHandler(onOutlineChange)
         coordinator.onInlinePreviewKey = onInlinePreviewKey
         coordinator.userPrefersContinuousSpellChecking = configuration.spellChecking.continuousSpellChecking
         coordinator.userPrefersGrammarChecking = configuration.spellChecking.grammarChecking
@@ -742,6 +754,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         coordinator.wikiLinkActivationDispatcher.cancelPending()
         nsView.nativeTextView?.clearWikiLinkHover()
         coordinator.onWikiLinkHover = nil
+        coordinator.onOutlineChange = nil
     }
 }
 // MARK: - Scrolling header view

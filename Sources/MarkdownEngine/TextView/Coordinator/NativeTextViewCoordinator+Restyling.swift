@@ -638,12 +638,22 @@ extension NativeTextViewCoordinator {
         let length = (text as NSString).length
         if let cachedParsedDocument, cachedParsedLength == length {
             // O(1) hit: nothing has edited the storage since the cached parse.
-            if cachedParseGeneration == parseGeneration { return cachedParsedDocument }
+            if cachedParseGeneration == parseGeneration {
+                publishOutlineIfNeeded(
+                    text: text,
+                    parsed: cachedParsedDocument
+                )
+                return cachedParsedDocument
+            }
             // Generation moved but the text may still be identical (e.g. an
             // attribute-only pass): confirm via NSString.isEqual (a byte
             // compare — the bridged Swift `==` walked 139k chars per keystroke).
             if let cachedParsedText, (cachedParsedText as NSString).isEqual(to: text) {
                 cachedParseGeneration = parseGeneration
+                publishOutlineIfNeeded(
+                    text: text,
+                    parsed: cachedParsedDocument
+                )
                 return cachedParsedDocument
             }
         }
@@ -717,6 +727,7 @@ extension NativeTextViewCoordinator {
         cachedParsedLength = length
         cachedParseGeneration = parseGeneration
         cachedParsedDocument = parsed
+        publishOutlineIfNeeded(text: text, parsed: parsed)
         PerfTrace.note {
             let ms = Double(DispatchTime.now().uptimeNanoseconds - tClassify) / 1_000_000
             return "classify=\(String(format: "%.2f", ms))ms #tokens=\(tokens.count)"
