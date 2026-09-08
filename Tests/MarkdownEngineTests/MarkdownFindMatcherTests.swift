@@ -117,6 +117,40 @@ struct MarkdownFindMatcherTests {
         )
     }
 
+    @Test("200k UTF-16 and 10k matches stay within the query budget")
+    func largeMixedDocumentPerformanceFixture() {
+        let visibleChunk = "needle 中文 😀 "
+        var source = String(repeating: visibleChunk, count: 10_000)
+        let minimumLength = 200_000
+        let currentLength = (source as NSString).length
+        if currentLength < minimumLength {
+            source += String(repeating: "填", count: minimumLength - currentLength)
+        }
+        source += "\n[链接](https://needle.invalid) ![图片](needle.png) [[维基|opaque-id]]\n"
+
+        let text = source as NSString
+        // The editor parses while loading/styling the document. Query latency
+        // therefore measures filtering and matching against that stable token snapshot.
+        let tokens = MarkdownTokenizer.parseTokensViaAST(in: source)
+        let clock = ContinuousClock()
+        let startedAt = clock.now
+        let excluded = MarkdownFindMatcher.excludedRanges(
+            from: tokens,
+            documentLength: text.length
+        )
+        let ranges = MarkdownFindMatcher.matches(
+            query: "needle",
+            in: text,
+            excluding: excluded,
+            options: MarkdownFindOptions()
+        )
+        let elapsed = startedAt.duration(to: clock.now)
+
+        #expect(text.length >= minimumLength)
+        #expect(ranges.count == 10_000)
+        #expect(elapsed < .milliseconds(150))
+    }
+
     private func matches(
         _ query: String,
         in text: NSString,
