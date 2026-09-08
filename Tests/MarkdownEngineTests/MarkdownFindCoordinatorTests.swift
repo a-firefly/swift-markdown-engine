@@ -135,6 +135,29 @@ struct MarkdownFindCoordinatorTests {
         #expect(backgroundColor(in: textView, at: 13) == nil)
     }
 
+    @Test("自动折行的同一段落中，当前行背景随匹配项移动")
+    func wrappedLineNavigation() throws {
+        let source = "one " + String(repeating: "word ", count: 60) + "one tail"
+        let view = NSTextView(usingTextLayoutManager: true)
+        let (coordinator, textView) = makeEditor(storageText: source, textView: view)
+        textView.textContainer?.containerSize = NSSize(width: 180, height: 10000)
+        textView.textContainer?.widthTracksTextView = false
+        textView.textStorage?.addAttribute(.font, value: NSFont.systemFont(ofSize: 14), range: NSRange(location: 0, length: (source as NSString).length))
+        coordinator.configuration.theme.findCurrentMatchLineHighlight = .systemGreen
+        let lastMatch = (source as NSString).range(of: "one", options: .backwards)
+        let firstLine = coordinator.findVisualLineRange(containing: NSRange(location: 0, length: 3), in: textView)
+        let lastLine = coordinator.findVisualLineRange(containing: lastMatch, in: textView)
+        #expect(firstLine != lastLine)
+        #expect(firstLine.length < (source as NSString).length)
+        coordinator.handleFindQuery(Notification(name: .init("find"), userInfo: ["query": "one", "currentIndex": 0]))
+        #expect(backgroundColor(in: textView, at: 3) == .systemGreen)
+        coordinator.handleFindQuery(Notification(name: .init("find"), userInfo: ["query": "one", "currentIndex": 1]))
+        #expect(backgroundColor(in: textView, at: 3) == nil)
+        #expect(backgroundColor(in: textView, at: NSMaxRange(lastMatch)) == .systemGreen)
+        coordinator.handleFindClearHighlights(Notification(name: .init("clear")))
+        #expect(backgroundColor(in: textView, at: NSMaxRange(lastMatch)) == nil)
+    }
+
     @Test("replace all preserves Markdown link destinations and match casing")
     func replaceAllPreservesLinkAndCase() {
         let (coordinator, textView) = makeEditor(

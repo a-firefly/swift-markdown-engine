@@ -312,7 +312,7 @@ extension NativeTextViewCoordinator {
             $0.location != NSNotFound && $0.length > 0 && NSMaxRange($0) <= documentLength
         }
         let currentLineRange = validRanges.indices.contains(currentIndex)
-            ? (tv.string as NSString).lineRange(for: validRanges[currentIndex])
+            ? findVisualLineRange(containing: validRanges[currentIndex], in: tv)
             : nil
         var affectedRanges = validRanges
         if let currentLineRange,
@@ -344,7 +344,10 @@ extension NativeTextViewCoordinator {
         findHighlightedRanges = affectedRanges
 
         if let textLayoutManager = tv.textLayoutManager {
+            // 丢弃缓存的文本行绘制属性；仅重绘 NSView 不会重建 TextKit 2 渲染表面。
+            textLayoutManager.invalidateLayout(for: textLayoutManager.documentRange)
             textLayoutManager.ensureLayout(for: textLayoutManager.documentRange)
+            textLayoutManager.textViewportLayoutController.layoutViewport()
         }
         // TextKit 2 在仅修改渲染属性时不一定让视图失效。导航会原地更新背景色，
         // 因此显式重绘可见区域，让当前匹配项高亮随索引移动。
@@ -352,6 +355,30 @@ extension NativeTextViewCoordinator {
 
         guard validRanges.indices.contains(currentIndex) else { return }
         scrollFindMatchToVisible(validRanges[currentIndex], in: tv)
+    }
+
+    /// 采用排版后的屏幕行；同一段落自动折行后，背景也应随匹配项移动。
+    func findVisualLineRange(containing match: NSRange, in textView: NSTextView) -> NSRange {
+        let source = textView.string as NSString
+        guard let manager = textView.textLayoutManager,
+              let content = manager.textContentManager,
+              let start = content.location(content.documentRange.location, offsetBy: match.location),
+              let end = content.location(start, offsetBy: match.length),
+              let target = NSTextRange(location: start, end: end) else {
+            return source.lineRange(for: match)
+        }
+        manager.ensureLayout(for: target)
+        guard let fragment = manager.textLayoutFragment(for: start) else {
+            return source.lineRange(for: match)
+        }
+        let offset = content.offset(from: content.documentRange.location, to: fragment.rangeInElement.location)
+        for line in fragment.textLineFragments {
+            let range = NSRange(location: offset + line.characterRange.location, length: line.characterRange.length)
+            if NSLocationInRange(match.location, range) {
+                return NSIntersectionRange(range, NSRange(location: 0, length: source.length))
+            }
+        }
+        return source.lineRange(for: match)
     }
 
     /// Restores the exact background runs hidden by prior result highlights.
@@ -369,6 +396,10 @@ extension NativeTextViewCoordinator {
         }
         findHighlightedRanges.removeAll(keepingCapacity: true)
         findBackgroundRuns.removeAll(keepingCapacity: true)
+        if let manager = textView.textLayoutManager {
+            manager.invalidateLayout(for: manager.documentRange)
+        }
+        textView.setNeedsDisplay(textView.visibleRect)
     }
 
     private func scrollFindMatchToVisible(_ range: NSRange, in textView: NSTextView) {
