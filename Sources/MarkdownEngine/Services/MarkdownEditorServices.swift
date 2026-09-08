@@ -324,17 +324,21 @@ public struct MarkdownEditorBus: Sendable {
     /// Posted by the host UI to clear all in-document find highlights.
     public var findClearHighlights: Notification.Name?
     /// Posted by the host UI to run an in-document find against the engine's OWN displayed
-    /// text. Expected `userInfo["query"] as? String`, optional `userInfo["currentIndex"] as? Int`.
+    /// text. Expected `userInfo["query"] as? String`; optional values include
+    /// `currentIndex`, `matchesCase`, `matchesWholeWord`, `requestID`,
+    /// `preferredLocation`, and `usesEditorSelectionAnchor`.
     /// The engine matches in DISPLAY coordinates, so highlights land correctly even where the
     /// displayed text differs from the source (e.g. node links rendered shorter than
     /// `[[Name|UUID]]`, LaTeX, images).
     public var findQuery: Notification.Name?
-    /// Posted by the engine in response to `findQuery` with `userInfo["count"] as? Int`
-    /// (number of matches in the displayed text), so the host can show "x of y".
+    /// Posted by the engine in response to a find or replacement request. The
+    /// payload includes `count`, `currentIndex`, `documentID`, `documentVersion`,
+    /// and the originating `requestID` when provided.
     public var findResults: Notification.Name?
     /// Posted by the host UI to replace the current find match. Expected
     /// `userInfo["query"] as? String`, `userInfo["replacement"] as? String`,
-    /// optional `userInfo["currentIndex"] as? Int`. The engine edits its own
+    /// optional `currentIndex`, matching options, `documentID`, `documentVersion`,
+    /// `requestID`, and `preservesCase`. The engine edits its own
     /// displayed text (with undo), re-highlights the remaining matches, and
     /// posts `findResults` with the new count.
     public var replaceCurrent: Notification.Name?

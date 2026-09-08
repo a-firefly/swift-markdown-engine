@@ -2,175 +2,373 @@
 //  NativeTextViewCoordinator+Find.swift
 //  MarkdownEngine
 //
-//  Created by Luca Chen on 16.03.26.
-//
-//  Find-in-document highlighting. The engine matches its displayed text,
-//  renders highlights into NSTextStorage, and scrolls the current match into
-//  view.
+//  Find-in-document highlighting and replacement. Matching is performed in
+//  text-storage coordinates while Markdown syntax that is not visibly rendered
+//  is excluded.
 //
 
 import AppKit
 
 extension NativeTextViewCoordinator {
-    /// Find against the engine's OWN displayed text (`tv.string`). Matches are computed in
-    /// DISPLAY coordinates, so highlights land correctly even where the displayed text differs
-    /// from the source (node links rendered shorter than `[[Name|UUID]]`, LaTeX, images). Posts
-    /// the match count back via `bus.findResults` so the host can show "x of y".
     @objc func handleFindQuery(_ notification: Notification) {
         guard let tv = textView,
               let info = notification.userInfo,
+              requestTargetsCurrentDocument(info),
               let query = info["query"] as? String else { return }
-        let requestedIndex = info["currentIndex"] as? Int ?? 0
 
-        let allRanges = findMatches(of: query, in: tv.string as NSString)
-        let currentIndex = allRanges.isEmpty ? 0 : min(max(requestedIndex, 0), allRanges.count - 1)
-        renderFindMatches(allRanges, currentIndex: currentIndex)
-        postFindResults(count: allRanges.count)
+        let selectionAnchor = info["usesEditorSelectionAnchor"] as? Bool == true
+            ? NSMaxRange(tv.selectedRange())
+            : nil
+        let request = ActiveMarkdownFindRequest(
+            query: query,
+            options: MarkdownFindOptions(userInfo: info),
+            currentIndex: info["currentIndex"] as? Int ?? 0,
+            requestID: info["requestID"] as? UUID,
+            preferredLocation: info["preferredLocation"] as? Int ?? selectionAnchor
+        )
+        activeFindRequest = request
+        renderAndReportFindRequest(request, in: tv)
     }
 
-    /// All ranges of `query` in `haystack` (display coordinates), case- and
-    /// diacritic-insensitive. Shared by find and replace.
-    func findMatches(of query: String, in haystack: NSString) -> [NSRange] {
-        guard !query.isEmpty else { return [] }
-        var ranges: [NSRange] = []
-        let opts: NSString.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
-        var searchStart = 0
-        while searchStart < haystack.length {
-            let scope = NSRange(location: searchStart, length: haystack.length - searchStart)
-            let found = haystack.range(of: query, options: opts, range: scope)
-            if found.location == NSNotFound { break }
-            ranges.append(found)
-            searchStart = found.location + max(found.length, 1)
-        }
-        return ranges
+    /// All visible-text matches in text-storage coordinates. Shared by find
+    /// and replace so their option and Markdown-boundary semantics cannot drift.
+    func findMatches(
+        of query: String,
+        in text: NSString,
+        options: MarkdownFindOptions = MarkdownFindOptions()
+    ) -> [NSRange] {
+        let parsed = parsedDocument(for: text as String)
+        let excluded = MarkdownFindMatcher.excludedRanges(
+            from: parsed.tokens,
+            documentLength: text.length
+        )
+        return MarkdownFindMatcher.matches(
+            query: query,
+            in: text,
+            excluding: excluded,
+            options: options
+        )
     }
 
-    private func postFindResults(count: Int) {
-        if let resultsName = configuration.services.bus.findResults {
-            NotificationCenter.default.post(name: resultsName, object: nil, userInfo: ["count": count])
-        }
+    /// Re-runs the active query after a user edit. Programmatic replacement
+    /// handlers refresh explicitly after their atomic edit completes.
+    func refreshActiveFindAfterTextChange(in textView: NSTextView) {
+        guard !isProgrammaticEdit, let request = activeFindRequest else { return }
+        renderAndReportFindRequest(request, in: textView)
     }
 
-    /// Replace the current find match with the replacement string (one undo
-    /// step), then re-highlight and report the remaining match count.
+    func prepareForFindDocumentSwitch(in textView: NSTextView) {
+        restoreFindHighlightStyling(in: textView)
+        activeFindRequest = nil
+    }
+
     @objc func handleReplaceCurrent(_ notification: Notification) {
         guard let tv = textView, tv.isEditable,
               let info = notification.userInfo,
+              requestTargetsCurrentDocument(info),
               let query = info["query"] as? String, !query.isEmpty,
               let replacement = info["replacement"] as? String else { return }
+
+        let options = MarkdownFindOptions(userInfo: info)
         let requestedIndex = info["currentIndex"] as? Int ?? 0
+        let requestID = info["requestID"] as? UUID
+        guard requestVersionMatches(info, in: tv), !tv.hasMarkedText() else {
+            let request = ActiveMarkdownFindRequest(
+                query: query,
+                options: options,
+                currentIndex: requestedIndex,
+                requestID: requestID,
+                preferredLocation: nil
+            )
+            activeFindRequest = request
+            renderAndReportFindRequest(request, in: tv)
+            return
+        }
+        let matches = findMatches(of: query, in: tv.string as NSString, options: options)
+        guard !matches.isEmpty else {
+            activeFindRequest = ActiveMarkdownFindRequest(
+                query: query,
+                options: options,
+                currentIndex: 0,
+                requestID: requestID,
+                preferredLocation: nil
+            )
+            restoreFindHighlightStyling(in: tv)
+            postFindResults(count: 0, currentIndex: 0, requestID: requestID, replacedCount: 0)
+            return
+        }
 
-        let matches = findMatches(of: query, in: tv.string as NSString)
-        guard !matches.isEmpty else { postFindResults(count: 0); return }
-        let idx = min(max(requestedIndex, 0), matches.count - 1)
-        let target = matches[idx]
-        guard NSMaxRange(target) <= (tv.string as NSString).length else { return }
+        let index = min(max(requestedIndex, 0), matches.count - 1)
+        let target = matches[index]
+        let text = tv.string as NSString
+        guard NSMaxRange(target) <= text.length else { return }
+        let effectiveReplacement = MarkdownFindMatcher.replacement(
+            replacement,
+            preservingCaseOf: text.substring(with: target),
+            enabled: info["preservesCase"] as? Bool ?? false
+        )
 
+        restoreFindHighlightStyling(in: tv)
         tv.breakUndoCoalescing()
         isProgrammaticEdit = true
         defer { isProgrammaticEdit = false }
-        guard tv.shouldChangeText(in: target, replacementString: replacement) else { return }
-        tv.textStorage?.replaceCharacters(in: target, with: replacement)
+        guard tv.shouldChangeText(in: target, replacementString: effectiveReplacement) else { return }
+        tv.textStorage?.replaceCharacters(in: target, with: effectiveReplacement)
         tv.didChangeText()
-        tv.undoManager?.setActionName("Replace")
+        tv.undoManager?.setActionName("替换")
         tv.breakUndoCoalescing()
 
-        // Re-find on the edited text; keep the index so focus lands on the next
-        // occurrence (or clamps to the last remaining one).
-        let updated = findMatches(of: query, in: tv.string as NSString)
-        let nextIndex = updated.isEmpty ? 0 : min(idx, updated.count - 1)
+        let updated = findMatches(of: query, in: tv.string as NSString, options: options)
+        let nextIndex = updated.isEmpty ? 0 : min(index, updated.count - 1)
+        activeFindRequest = ActiveMarkdownFindRequest(
+            query: query,
+            options: options,
+            currentIndex: nextIndex,
+            requestID: requestID,
+            preferredLocation: updated.indices.contains(nextIndex) ? updated[nextIndex].location : nil
+        )
         renderFindMatches(updated, currentIndex: nextIndex)
-        postFindResults(count: updated.count)
+        postFindResults(
+            count: updated.count,
+            currentIndex: nextIndex,
+            requestID: requestID,
+            currentLocation: updated.indices.contains(nextIndex) ? updated[nextIndex].location : nil,
+            replacedCount: 1,
+            operation: "replaceCurrent"
+        )
     }
 
-    /// Replace every find match in a single undo step, then re-highlight.
     @objc func handleReplaceAll(_ notification: Notification) {
         guard let tv = textView, tv.isEditable,
               let info = notification.userInfo,
+              requestTargetsCurrentDocument(info),
               let query = info["query"] as? String, !query.isEmpty,
               let replacement = info["replacement"] as? String else { return }
 
-        let matches = findMatches(of: query, in: tv.string as NSString)
-        guard !matches.isEmpty else { postFindResults(count: 0); return }
+        let options = MarkdownFindOptions(userInfo: info)
+        let requestID = info["requestID"] as? UUID
+        let requestedIndex = info["currentIndex"] as? Int ?? 0
+        guard requestVersionMatches(info, in: tv), !tv.hasMarkedText() else {
+            let request = ActiveMarkdownFindRequest(
+                query: query,
+                options: options,
+                currentIndex: requestedIndex,
+                requestID: requestID,
+                preferredLocation: nil
+            )
+            activeFindRequest = request
+            renderAndReportFindRequest(request, in: tv)
+            return
+        }
+        let text = tv.string as NSString
+        let matches = findMatches(of: query, in: text, options: options)
+        guard !matches.isEmpty else {
+            activeFindRequest = ActiveMarkdownFindRequest(
+                query: query,
+                options: options,
+                currentIndex: 0,
+                requestID: requestID,
+                preferredLocation: nil
+            )
+            restoreFindHighlightStyling(in: tv)
+            postFindResults(
+                count: 0,
+                currentIndex: 0,
+                requestID: requestID,
+                replacedCount: 0,
+                operation: "replaceAll"
+            )
+            return
+        }
 
-        // Group as one undo; edit back-to-front so earlier ranges stay valid.
-        let orderedRanges = matches.reversed().map { NSValue(range: $0) }
-        let replacements = Array(repeating: replacement, count: matches.count)
+        let preservesCase = info["preservesCase"] as? Bool ?? false
+        let edits = matches.map { match in
+            (
+                range: match,
+                replacement: MarkdownFindMatcher.replacement(
+                    replacement,
+                    preservingCaseOf: text.substring(with: match),
+                    enabled: preservesCase
+                )
+            )
+        }
+        let reversedEdits = Array(edits.reversed())
+        let orderedRanges = reversedEdits.map { NSValue(range: $0.range) }
+        let replacements = reversedEdits.map(\.replacement)
 
+        restoreFindHighlightStyling(in: tv)
         tv.breakUndoCoalescing()
         isProgrammaticEdit = true
         defer { isProgrammaticEdit = false }
         guard tv.shouldChangeText(inRanges: orderedRanges, replacementStrings: replacements) else { return }
+
+        let undoManager = tv.undoManager
+        undoManager?.beginUndoGrouping()
         tv.textStorage?.beginEditing()
-        for match in matches.reversed() {
-            tv.textStorage?.replaceCharacters(in: match, with: replacement)
+        for edit in reversedEdits {
+            tv.textStorage?.replaceCharacters(in: edit.range, with: edit.replacement)
         }
         tv.textStorage?.endEditing()
         tv.didChangeText()
-        tv.undoManager?.setActionName("Replace All")
+        undoManager?.setActionName("全部替换")
+        undoManager?.endUndoGrouping()
         tv.breakUndoCoalescing()
 
-        // Usually zero remain; non-zero only if the replacement contains the query.
-        let remaining = findMatches(of: query, in: tv.string as NSString)
+        let remaining = findMatches(of: query, in: tv.string as NSString, options: options)
+        activeFindRequest = ActiveMarkdownFindRequest(
+            query: query,
+            options: options,
+            currentIndex: 0,
+            requestID: requestID,
+            preferredLocation: remaining.first?.location
+        )
         renderFindMatches(remaining, currentIndex: 0)
-        postFindResults(count: remaining.count)
+        postFindResults(
+            count: remaining.count,
+            currentIndex: 0,
+            requestID: requestID,
+            currentLocation: remaining.first?.location,
+            replacedCount: matches.count,
+            operation: "replaceAll"
+        )
     }
 
-    /// Highlight all matches (current one stronger) and scroll the current match into view.
+    private func renderAndReportFindRequest(
+        _ request: ActiveMarkdownFindRequest,
+        in textView: NSTextView
+    ) {
+        let ranges = findMatches(
+            of: request.query,
+            in: textView.string as NSString,
+            options: request.options
+        )
+        let index: Int
+        if ranges.isEmpty {
+            index = 0
+        } else if let preferredLocation = request.preferredLocation {
+            index = ranges.firstIndex { $0.location >= preferredLocation } ?? 0
+        } else {
+            index = min(max(request.currentIndex, 0), ranges.count - 1)
+        }
+        activeFindRequest?.currentIndex = index
+        activeFindRequest?.preferredLocation = ranges.indices.contains(index)
+            ? ranges[index].location
+            : nil
+        renderFindMatches(ranges, currentIndex: index)
+        postFindResults(
+            count: ranges.count,
+            currentIndex: index,
+            requestID: request.requestID,
+            currentLocation: ranges.indices.contains(index) ? ranges[index].location : nil
+        )
+    }
+
+    private func postFindResults(
+        count: Int,
+        currentIndex: Int,
+        requestID: UUID?,
+        currentLocation: Int? = nil,
+        replacedCount: Int? = nil,
+        operation: String? = nil
+    ) {
+        guard let resultsName = configuration.services.bus.findResults else { return }
+        var userInfo: [String: Any] = [
+            "count": count,
+            "currentIndex": currentIndex,
+        ]
+        if let documentId {
+            userInfo["documentID"] = documentId
+        }
+        if let requestID {
+            userInfo["requestID"] = requestID
+        }
+        if let currentLocation {
+            userInfo["currentLocation"] = currentLocation
+        }
+        if let tv = textView {
+            userInfo["documentVersion"] = parsedDocument(for: tv.string).version
+        }
+        if let replacedCount {
+            userInfo["replacedCount"] = replacedCount
+        }
+        if let operation {
+            userInfo["operation"] = operation
+        }
+        NotificationCenter.default.post(name: resultsName, object: nil, userInfo: userInfo)
+    }
+
+    /// Highlights all matches and scrolls the focused result into view.
     private func renderFindMatches(_ allRanges: [NSRange], currentIndex: Int) {
         guard let tv = textView else { return }
+        restoreFindHighlightStyling(in: tv)
+
         let storage = tv.textStorage
-        let fullRange = NSRange(location: 0, length: (tv.string as NSString).length)
-
-        // Clear previous highlights
-        storage?.removeAttribute(.backgroundColor, range: fullRange)
-
-        // Highlight all matches; the focused match gets a stronger color.
+        let documentLength = (tv.string as NSString).length
         let theme = configuration.theme
         let matchAlpha = configuration.markers.findMatchHighlightAlpha
         let highlightColor = theme.findMatchHighlight.withAlphaComponent(matchAlpha)
         let currentHighlightColor = theme.findCurrentMatchHighlight
-
-        for (i, matchRange) in allRanges.enumerated() {
-            guard matchRange.location + matchRange.length <= fullRange.length else { continue }
-            let color = (i == currentIndex) ? currentHighlightColor : highlightColor
-            storage?.addAttribute(.backgroundColor, value: color, range: matchRange)
+        let validRanges = allRanges.filter {
+            $0.location != NSNotFound && $0.length > 0 && NSMaxRange($0) <= documentLength
         }
 
-        if let tlm = tv.textLayoutManager {
-            tlm.ensureLayout(for: tlm.documentRange)
+        for (index, range) in validRanges.enumerated() {
+            storage?.enumerateAttribute(.backgroundColor, in: range) { value, effectiveRange, _ in
+                findBackgroundRuns.append(
+                    MarkdownFindBackgroundRun(range: effectiveRange, value: value)
+                )
+            }
+            let color = index == currentIndex ? currentHighlightColor : highlightColor
+            storage?.addAttribute(.backgroundColor, value: color, range: range)
+        }
+        findHighlightedRanges = validRanges
+
+        if let textLayoutManager = tv.textLayoutManager {
+            textLayoutManager.ensureLayout(for: textLayoutManager.documentRange)
         }
 
-        // Scroll the current match into view.
-        guard allRanges.indices.contains(currentIndex) else { return }
-        let range = allRanges[currentIndex]
-        guard range.location + range.length <= fullRange.length else { return }
-        // Scroll via TextKit 2 fragment layout, which works whether or not the
-        // reading column is active. `scrollRangeToVisible` is unreliable for
-        // off-screen content in a TextKit 2 text view (it routes through the
-        // absent TextKit 1 layout manager), so it's only the last-resort fallback.
-        // When the text view IS the document view, `tv.frame.origin.y` is 0 and
-        // the offset below is a no-op, so the same math serves both layouts.
-        guard let tlm = tv.textLayoutManager,
-              let scrollView = tv.enclosingScrollView,
-              let matchStart = tlm.textContentManager?.location(tlm.documentRange.location, offsetBy: range.location) else {
-            tv.scrollRangeToVisible(range)
+        guard validRanges.indices.contains(currentIndex) else { return }
+        scrollFindMatchToVisible(validRanges[currentIndex], in: tv)
+    }
+
+    /// Restores the exact background runs hidden by prior result highlights.
+    /// It is called before text mutation so all stored UTF-16 ranges are valid.
+    func restoreFindHighlightStyling(in textView: NSTextView) {
+        guard !findHighlightedRanges.isEmpty else { return }
+        let documentLength = (textView.string as NSString).length
+        for range in findHighlightedRanges where NSMaxRange(range) <= documentLength {
+            textView.textStorage?.removeAttribute(.backgroundColor, range: range)
+        }
+        for run in findBackgroundRuns where NSMaxRange(run.range) <= documentLength {
+            if let value = run.value {
+                textView.textStorage?.addAttribute(.backgroundColor, value: value, range: run.range)
+            }
+        }
+        findHighlightedRanges.removeAll(keepingCapacity: true)
+        findBackgroundRuns.removeAll(keepingCapacity: true)
+    }
+
+    private func scrollFindMatchToVisible(_ range: NSRange, in textView: NSTextView) {
+        guard let textLayoutManager = textView.textLayoutManager,
+              let scrollView = textView.enclosingScrollView,
+              let matchStart = textLayoutManager.textContentManager?.location(
+                textLayoutManager.documentRange.location,
+                offsetBy: range.location
+              ) else {
+            textView.scrollRangeToVisible(range)
             return
         }
-        tlm.enumerateTextLayoutFragments(from: matchStart, options: [.ensuresLayout]) { fragment in
-            let cv = scrollView.contentView
-            let insetsTop = scrollView.contentInsets.top
-            // Fragment frames are text-view-local; the scroll offset is in
-            // document-view space — lift by the text view's offset inside the
-            // container (the header band).
-            let frame = fragment.layoutFragmentFrame.offsetBy(dx: 0, dy: tv.frame.origin.y)
-            let visibleTop = cv.bounds.origin.y + insetsTop
-            let visibleBottom = cv.bounds.origin.y + cv.bounds.height
-            // Only scroll when the match is off-screen; reveal it a little below the top.
+
+        textLayoutManager.enumerateTextLayoutFragments(from: matchStart, options: [.ensuresLayout]) { fragment in
+            let contentView = scrollView.contentView
+            let topInset = scrollView.contentInsets.top
+            let frame = fragment.layoutFragmentFrame.offsetBy(dx: 0, dy: textView.frame.origin.y)
+            let visibleTop = contentView.bounds.origin.y + topInset
+            let visibleBottom = contentView.bounds.origin.y + contentView.bounds.height
             if frame.minY < visibleTop || frame.maxY > visibleBottom {
-                let targetY = frame.minY - insetsTop - cv.bounds.height * 0.2
-                cv.scroll(to: NSPoint(x: cv.bounds.origin.x, y: targetY))
-                scrollView.reflectScrolledClipView(cv)
+                let targetY = frame.minY - topInset - contentView.bounds.height * 0.2
+                contentView.scroll(to: NSPoint(x: contentView.bounds.origin.x, y: targetY))
+                scrollView.reflectScrolledClipView(contentView)
                 (scrollView as? ClampedScrollView)?.clampToInsets()
             }
             return false
@@ -179,42 +377,58 @@ extension NativeTextViewCoordinator {
 
     @objc func handleFindClearHighlights(_ notification: Notification) {
         guard let tv = textView else { return }
+        if let info = notification.userInfo, !requestTargetsCurrentDocument(info) { return }
+        activeFindRequest = nil
+
         let scrollView = tv.enclosingScrollView
         let preY = scrollView?.contentView.bounds.origin.y ?? 0
-        let insetsTop = scrollView?.contentInsets.top ?? 0
-        let visualTopDocY = preY + insetsTop
+        let topInset = scrollView?.contentInsets.top ?? 0
+        let visualTop = preY + topInset
         var anchorOffsetFromTop: CGFloat = 0
-        var anchorTextRange: NSTextRange? = nil
-        // Fragment frames are text-view-local; visualTopDocY is in document-view
-        // space — lift them by the text view's offset inside the container (the
-        // header band) before comparing.
+        var anchorTextRange: NSTextRange?
         let textViewTop = tv.frame.origin.y
-        if let tlm = tv.textLayoutManager {
-            tlm.enumerateTextLayoutFragments(from: tlm.documentRange.location, options: [.ensuresLayout]) { fragment in
+        if let textLayoutManager = tv.textLayoutManager {
+            textLayoutManager.enumerateTextLayoutFragments(
+                from: textLayoutManager.documentRange.location,
+                options: [.ensuresLayout]
+            ) { fragment in
                 let frame = fragment.layoutFragmentFrame.offsetBy(dx: 0, dy: textViewTop)
-                if frame.maxY < visualTopDocY { return true }
+                if frame.maxY < visualTop { return true }
                 anchorTextRange = fragment.rangeInElement
-                anchorOffsetFromTop = visualTopDocY - frame.minY
+                anchorOffsetFromTop = visualTop - frame.minY
                 return false
             }
         }
 
-        let fullRange = NSRange(location: 0, length: (tv.string as NSString).length)
-        tv.textStorage?.removeAttribute(.backgroundColor, range: fullRange)
-        if let tlm = tv.textLayoutManager {
-            tlm.ensureLayout(for: tlm.documentRange)
+        restoreFindHighlightStyling(in: tv)
+        if let textLayoutManager = tv.textLayoutManager {
+            textLayoutManager.ensureLayout(for: textLayoutManager.documentRange)
         }
 
-        if let tlm = tv.textLayoutManager, let anchor = anchorTextRange {
-            tlm.enumerateTextLayoutFragments(from: anchor.location, options: [.ensuresLayout]) { fragment in
-                let newDocY = fragment.layoutFragmentFrame.minY + textViewTop + anchorOffsetFromTop
-                let targetScrollY = newDocY - insetsTop
-                if let cv = scrollView?.contentView, abs(cv.bounds.origin.y - targetScrollY) > 0.5 {
-                    cv.scroll(to: NSPoint(x: cv.bounds.origin.x, y: targetScrollY))
-                    scrollView?.reflectScrolledClipView(cv)
+        if let textLayoutManager = tv.textLayoutManager, let anchor = anchorTextRange {
+            textLayoutManager.enumerateTextLayoutFragments(from: anchor.location, options: [.ensuresLayout]) { fragment in
+                let newDocumentY = fragment.layoutFragmentFrame.minY + textViewTop + anchorOffsetFromTop
+                let targetScrollY = newDocumentY - topInset
+                if let contentView = scrollView?.contentView,
+                   abs(contentView.bounds.origin.y - targetScrollY) > 0.5 {
+                    contentView.scroll(to: NSPoint(x: contentView.bounds.origin.x, y: targetScrollY))
+                    scrollView?.reflectScrolledClipView(contentView)
                 }
                 return false
             }
         }
+    }
+
+    private func requestTargetsCurrentDocument(_ userInfo: [AnyHashable: Any]) -> Bool {
+        guard let requestedDocumentID = userInfo["documentID"] as? String else { return true }
+        return requestedDocumentID == documentId
+    }
+
+    private func requestVersionMatches(
+        _ userInfo: [AnyHashable: Any],
+        in textView: NSTextView
+    ) -> Bool {
+        guard let expectedVersion = userInfo["documentVersion"] as? UInt64 else { return true }
+        return parsedDocument(for: textView.string).version == expectedVersion
     }
 }

@@ -307,6 +307,7 @@ extension NativeTextViewCoordinator {
                 (scrollView as? ClampedScrollView)?.clampToInsets()
                 bottomTextView.revealCaretAfterLineBreakEdit(in: rawEditedRange)
             }
+            refreshActiveFindAfterTextChange(in: tv)
             return
         }
         let wtActive = isWritingToolsActive
@@ -538,6 +539,7 @@ extension NativeTextViewCoordinator {
             }
         }
         previousActiveTokenIndices = activeTokenIndices
+        refreshActiveFindAfterTextChange(in: tv)
         PerfTrace.end()
     }
 
@@ -899,6 +901,10 @@ extension NativeTextViewCoordinator {
                replacementString: replacementString
            ) {
             return false
+        }
+
+        if !isProgrammaticEdit {
+            restoreFindHighlightStyling(in: textView)
         }
 
         // ONE bridge of the pre-edit text — every `textView.string` read is an

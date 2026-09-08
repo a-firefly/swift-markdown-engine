@@ -68,6 +68,12 @@ public final class NativeTextViewCoordinator: NSObject, NSTextViewDelegate {
     var activeImageRequests: [String: EmbeddedImageRequest] = [:]
     var imageViewportUpdateWorkItem: DispatchWorkItem?
     weak var textView: NSTextView?
+    /// Text-storage ranges carrying temporary find-result backgrounds. Keeping
+    /// the exact ranges lets find cleanup restore Markdown styling without
+    /// removing unrelated background attributes such as code highlighting.
+    var findHighlightedRanges: [NSRange] = []
+    var findBackgroundRuns: [MarkdownFindBackgroundRun] = []
+    var activeFindRequest: ActiveMarkdownFindRequest?
     /// Owns the scroll-away header (build, content refresh, collapse/expand,
     /// teardown). Created on first reconcile with a non-nil header.
     var headerController: ScrollingHeaderController?

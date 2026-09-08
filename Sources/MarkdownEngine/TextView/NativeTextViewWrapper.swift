@@ -479,6 +479,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
             // Do this before any update fast-path can return. Two notes may
             // have identical text, and pending replacements also return early;
             // both are still real document switches that must enter viewing.
+            context.coordinator.prepareForFindDocumentSwitch(in: textView)
             if viewFirst {
                 context.coordinator.enterViewingStateForDocumentSwitch(
                     from: textView
