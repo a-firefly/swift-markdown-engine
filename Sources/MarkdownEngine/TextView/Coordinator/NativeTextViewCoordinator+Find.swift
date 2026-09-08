@@ -326,6 +326,9 @@ extension NativeTextViewCoordinator {
         if let textLayoutManager = tv.textLayoutManager {
             textLayoutManager.ensureLayout(for: textLayoutManager.documentRange)
         }
+        // TextKit 2 在仅修改渲染属性时不一定让视图失效。导航会原地更新背景色，
+        // 因此显式重绘可见区域，让当前匹配项高亮随索引移动。
+        tv.setNeedsDisplay(tv.visibleRect)
 
         guard validRanges.indices.contains(currentIndex) else { return }
         scrollFindMatchToVisible(validRanges[currentIndex], in: tv)

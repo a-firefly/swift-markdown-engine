@@ -63,6 +63,49 @@ struct MarkdownFindCoordinatorTests {
         )
     }
 
+    @Test("navigating results moves the current highlight and redraws the editor")
+    func navigationMovesCurrentHighlightAndRedraws() {
+        let trackingTextView = FindDisplayTrackingTextView()
+        let (coordinator, textView) = makeEditor(
+            storageText: "one one",
+            textView: trackingTextView
+        )
+        var configuration = coordinator.configuration
+        configuration.theme.findMatchHighlight = .systemBlue
+        configuration.theme.findCurrentMatchHighlight = .systemRed
+        configuration.markers.findMatchHighlightAlpha = 0.1
+        coordinator.configuration = configuration
+
+        coordinator.handleFindQuery(
+            Notification(
+                name: .init("find"),
+                userInfo: ["query": "one", "currentIndex": 0]
+            )
+        )
+        trackingTextView.displayInvalidationCount = 0
+
+        coordinator.handleFindQuery(
+            Notification(
+                name: .init("find"),
+                userInfo: ["query": "one", "currentIndex": 1]
+            )
+        )
+
+        let firstColor = textView.textStorage?.attribute(
+            .backgroundColor,
+            at: 0,
+            effectiveRange: nil
+        ) as? NSColor
+        let secondColor = textView.textStorage?.attribute(
+            .backgroundColor,
+            at: 4,
+            effectiveRange: nil
+        ) as? NSColor
+        #expect(firstColor == NSColor.systemBlue.withAlphaComponent(0.1))
+        #expect(secondColor == NSColor.systemRed)
+        #expect(trackingTextView.displayInvalidationCount > 0)
+    }
+
     @Test("replace all preserves Markdown link destinations and match casing")
     func replaceAllPreservesLinkAndCase() {
         let (coordinator, textView) = makeEditor(
@@ -226,5 +269,14 @@ private final class MarkedTextReportingFindTextView: NSTextView {
 
     override func hasMarkedText() -> Bool {
         reportsMarkedText
+    }
+}
+
+private final class FindDisplayTrackingTextView: NSTextView {
+    var displayInvalidationCount = 0
+
+    override func setNeedsDisplay(_ invalidRect: NSRect) {
+        displayInvalidationCount += 1
+        super.setNeedsDisplay(invalidRect)
     }
 }
