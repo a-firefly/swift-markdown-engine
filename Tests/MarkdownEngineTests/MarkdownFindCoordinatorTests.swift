@@ -132,12 +132,39 @@ struct MarkdownFindCoordinatorTests {
         #expect(textView.string == "foo")
     }
 
+    @Test("replacement waits until input method composition commits")
+    func replacementWaitsForMarkedTextToCommit() {
+        let markedTextView = MarkedTextReportingFindTextView()
+        let (coordinator, textView) = makeEditor(
+            storageText: "foo foo",
+            textView: markedTextView
+        )
+        let version = coordinator.parsedDocument(for: textView.string).version
+        let replaceAll = Notification(
+            name: .init("replace-all"),
+            userInfo: [
+                "query": "foo",
+                "replacement": "bar",
+                "documentVersion": version,
+            ]
+        )
+
+        coordinator.handleReplaceAll(replaceAll)
+
+        #expect(textView.string == "foo foo")
+        markedTextView.reportsMarkedText = false
+        coordinator.handleReplaceAll(replaceAll)
+        #expect(textView.string == "bar bar")
+    }
+
     private func makeEditor(
-        storageText: String
-    ) -> (NativeTextViewCoordinator, NativeTextView) {
+        storageText: String,
+        textView suppliedTextView: NSTextView? = nil
+    ) -> (NativeTextViewCoordinator, NSTextView) {
         _ = NSApplication.shared
         let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
-        let textView = NativeTextView(frame: scrollView.contentView.bounds)
+        let textView = suppliedTextView ?? NativeTextView(frame: scrollView.contentView.bounds)
+        textView.frame = scrollView.contentView.bounds
         textView.minSize = .zero
         textView.maxSize = NSSize(
             width: CGFloat.greatestFiniteMagnitude,
@@ -165,7 +192,7 @@ struct MarkdownFindCoordinatorTests {
         coordinator.configuration = configuration
         coordinator.documentId = "note-a"
         coordinator.textView = textView
-        textView.configuration = configuration
+        (textView as? NativeTextView)?.configuration = configuration
         textView.delegate = coordinator
 
         let displayState = WikiLinkService.makeDisplayState(from: storageText)
@@ -191,5 +218,13 @@ struct MarkdownFindCoordinatorTests {
         }
 
         return (coordinator, textView)
+    }
+}
+
+private final class MarkedTextReportingFindTextView: NSTextView {
+    var reportsMarkedText = true
+
+    override func hasMarkedText() -> Bool {
+        reportsMarkedText
     }
 }
