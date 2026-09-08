@@ -311,17 +311,37 @@ extension NativeTextViewCoordinator {
         let validRanges = allRanges.filter {
             $0.location != NSNotFound && $0.length > 0 && NSMaxRange($0) <= documentLength
         }
+        let currentLineRange = validRanges.indices.contains(currentIndex)
+            ? (tv.string as NSString).lineRange(for: validRanges[currentIndex])
+            : nil
+        var affectedRanges = validRanges
+        if let currentLineRange,
+           theme.findCurrentMatchLineHighlight.alphaComponent > 0 {
+            affectedRanges.insert(currentLineRange, at: 0)
+        }
 
-        for (index, range) in validRanges.enumerated() {
+        // 必须在写入任何查找背景前统一记录原属性，避免重叠的当前行和匹配项
+        // 把临时颜色误记为需要恢复的正文样式。
+        for range in affectedRanges {
             storage?.enumerateAttribute(.backgroundColor, in: range) { value, effectiveRange, _ in
                 findBackgroundRuns.append(
                     MarkdownFindBackgroundRun(range: effectiveRange, value: value)
                 )
             }
+        }
+        if let currentLineRange,
+           theme.findCurrentMatchLineHighlight.alphaComponent > 0 {
+            storage?.addAttribute(
+                .backgroundColor,
+                value: theme.findCurrentMatchLineHighlight,
+                range: currentLineRange
+            )
+        }
+        for (index, range) in validRanges.enumerated() {
             let color = index == currentIndex ? currentHighlightColor : highlightColor
             storage?.addAttribute(.backgroundColor, value: color, range: range)
         }
-        findHighlightedRanges = validRanges
+        findHighlightedRanges = affectedRanges
 
         if let textLayoutManager = tv.textLayoutManager {
             textLayoutManager.ensureLayout(for: textLayoutManager.documentRange)

@@ -63,6 +63,9 @@ public struct MarkdownEditorTheme: Sendable {
     /// during in-document search. Typically a stronger version of
     /// ``findMatchHighlight``.
     public var findCurrentMatchHighlight: NSColor
+    /// 当前匹配项所在文本行的背景色。应比 ``findMatchHighlight`` 更浅，
+    /// 避免影响正文样式的辨识度。
+    public var findCurrentMatchLineHighlight: NSColor
 
     // MARK: LaTeX rendering
 
@@ -97,6 +100,7 @@ public struct MarkdownEditorTheme: Sendable {
         linkDestinationText: NSColor? = nil,
         findMatchHighlight: NSColor = .systemYellow,
         findCurrentMatchHighlight: NSColor = .systemYellow,
+        findCurrentMatchLineHighlight: NSColor = .clear,
         latexLightModeText: NSColor = .black,
         latexDarkModeText: NSColor = .white,
         strikethroughText: NSColor? = nil,
@@ -112,6 +116,7 @@ public struct MarkdownEditorTheme: Sendable {
         self.linkDestinationText = linkDestinationText
         self.findMatchHighlight = findMatchHighlight
         self.findCurrentMatchHighlight = findCurrentMatchHighlight
+        self.findCurrentMatchLineHighlight = findCurrentMatchLineHighlight
         self.latexLightModeText = latexLightModeText
         self.latexDarkModeText = latexDarkModeText
         self.strikethroughText = strikethroughText

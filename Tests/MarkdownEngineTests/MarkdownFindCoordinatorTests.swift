@@ -106,6 +106,35 @@ struct MarkdownFindCoordinatorTests {
         #expect(trackingTextView.displayInvalidationCount > 0)
     }
 
+    @Test("navigating results moves the current-line highlight")
+    func navigationMovesCurrentLineHighlight() {
+        let (coordinator, textView) = makeEditor(storageText: "one tail\none end")
+        var configuration = coordinator.configuration
+        configuration.theme.findCurrentMatchLineHighlight = .systemTeal
+        coordinator.configuration = configuration
+
+        coordinator.handleFindQuery(
+            Notification(
+                name: .init("find"),
+                userInfo: ["query": "one", "currentIndex": 0]
+            )
+        )
+        #expect(backgroundColor(in: textView, at: 4) == .systemTeal)
+        #expect(backgroundColor(in: textView, at: 13) != .systemTeal)
+
+        coordinator.handleFindQuery(
+            Notification(
+                name: .init("find"),
+                userInfo: ["query": "one", "currentIndex": 1]
+            )
+        )
+        #expect(backgroundColor(in: textView, at: 4) != .systemTeal)
+        #expect(backgroundColor(in: textView, at: 13) == .systemTeal)
+
+        coordinator.handleFindClearHighlights(Notification(name: .init("clear")))
+        #expect(backgroundColor(in: textView, at: 13) == nil)
+    }
+
     @Test("replace all preserves Markdown link destinations and match casing")
     func replaceAllPreservesLinkAndCase() {
         let (coordinator, textView) = makeEditor(
@@ -261,6 +290,14 @@ struct MarkdownFindCoordinatorTests {
         }
 
         return (coordinator, textView)
+    }
+
+    private func backgroundColor(in textView: NSTextView, at location: Int) -> NSColor? {
+        textView.textStorage?.attribute(
+            .backgroundColor,
+            at: location,
+            effectiveRange: nil
+        ) as? NSColor
     }
 }
 
