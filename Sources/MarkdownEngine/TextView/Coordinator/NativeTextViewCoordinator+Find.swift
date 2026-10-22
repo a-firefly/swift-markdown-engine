@@ -9,12 +9,21 @@
 
 import AppKit
 
+extension NSAttributedString.Key {
+    /// Marks a background this file painted. `.backgroundColor` has other owners
+    /// (extension spans, code fences, table cells), so find has to recognize its
+    /// own highlights before removing any.
+    static let findHighlight = NSAttributedString.Key("FindHighlight")
+}
+
 extension NativeTextViewCoordinator {
     @objc func handleFindQuery(_ notification: Notification) {
         guard let tv = textView,
               let info = notification.userInfo,
               requestTargetsCurrentDocument(info),
               let query = info["query"] as? String else { return }
+
+        guard tv.window != nil else { return }
 
         let selectionAnchor = info["usesEditorSelectionAnchor"] as? Bool == true
             ? NSMaxRange(tv.selectedRange())
@@ -421,6 +430,7 @@ extension NativeTextViewCoordinator {
             let visibleBottom = contentView.bounds.origin.y + contentView.bounds.height
             if frame.minY < visibleTop || frame.maxY > visibleBottom {
                 let targetY = frame.minY - topInset - contentView.bounds.height * 0.2
+                (scrollView as? ClampedScrollView)?.cancelPendingScrollRestore()
                 contentView.scroll(to: NSPoint(x: contentView.bounds.origin.x, y: targetY))
                 scrollView.reflectScrolledClipView(contentView)
                 (scrollView as? ClampedScrollView)?.clampToInsets()

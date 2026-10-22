@@ -67,6 +67,23 @@ struct BlockParserTests {
         #expect(BlockParser.parse("```\ncode\n```\n") == [b(.fencedCode, 0, 13)])
     }
 
+    @Test("未闭合 fence 延续本地 AST 的不透明代码块语义")
+    func unclosedFenceRemainsOpaque() {
+        let text = "```\n\n|a|b|\n|-|-|\n|1|2|\n\n---\n\n$$x$$\n\n[l](u)"
+        #expect(BlockParser.parse(text) == [b(.fencedCode, 0, (text as NSString).length)])
+        #expect(BlockParser.parse("a\n```swift") == [b(.paragraph, 0, 2), b(.fencedCode, 2, 8)])
+        assertTiles(text)
+    }
+
+    @Test("a closed fence below an unclosed opener pairs with it")
+    func fencePairing() {
+        // The first ``` pairs with the next fence line — CommonMark pairing —
+        // so this is one code block followed by a paragraph.
+        let text = "```\ncode\n```\ntail"
+        #expect(BlockParser.parse(text) == [b(.fencedCode, 0, 13), b(.paragraph, 13, 4)])
+        assertTiles(text)
+    }
+
     @Test("consecutive blockquote lines form one block, ended by a non-quote line")
     func blockquote() {
         let text = "> a\n> b\nc"

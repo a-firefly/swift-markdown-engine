@@ -72,6 +72,37 @@ struct ProgressiveStylingTests {
         ) != nil)
     }
 
+    @MainActor
+    private final class CharacterEditRecorder {
+        var count = 0
+    }
+
+    @Test("相同正文的渐进首屏只更新属性，不重复替换整篇字符")
+    func progressiveRebuildDoesNotReplaceUnchangedCharacters() throws {
+        let source = String(repeating: "长文档段落 https://example.com\n", count: 1_500)
+        let (textView, coordinator) = makeEditor(text: source, documentID: "attribute-only-rebuild")
+        textView.string = source
+        let storage = try #require(textView.textStorage)
+        let recorder = CharacterEditRecorder()
+        let observation = NotificationCenter.default.addObserver(
+            forName: NSTextStorage.didProcessEditingNotification, object: storage, queue: .main
+        ) { notification in
+            MainActor.assumeIsolated {
+                if let storage = notification.object as? NSTextStorage,
+                   storage.editedMask.contains(.editedCharacters) {
+                    recorder.count += 1
+                }
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(observation) }
+        #expect(coordinator.rebuildTextStorageAndStyle(
+            textView, from: source, performanceDocumentID: "attribute-only-rebuild"
+        ))
+        coordinator.cancelProgressiveStyling()
+        #expect(textView.string == source)
+        #expect(recorder.count == 0)
+    }
+
     @Test("文档切换会取消旧文档的分段任务")
     func documentSwitchCancelsPendingWork() {
         let longSource = String(
@@ -140,6 +171,37 @@ struct ProgressiveStylingTests {
 
         #expect(coordinator.progressiveStyleSession == nil)
         #expect(abs(stack.scrollView.contentView.bounds.origin.y - 360) <= 0.5)
+    }
+
+    @Test("渐进加载完成后恢复宿主滚动位置并释放恢复状态", arguments: [false, true])
+    func completesEmbedderScrollRestore(hasSavedOffset: Bool) async throws {
+        let source = String(repeating: "长文档段落 https://example.com\n", count: 1_500)
+        let documentID = "embedder-progressive-restore"
+        let stack = HeightBehaviorStack(viewport: NSSize(width: 600, height: 800))
+        let coordinator = NativeTextViewCoordinator(
+            text: .constant(source), fontName: NSFont.systemFont(ofSize: 15).fontName,
+            fontSize: 15, isWikiLinkActive: .constant(false),
+            onWikiLinkActivate: nil, onInlineSelectionChange: nil
+        )
+        coordinator.documentId = documentID
+        coordinator.textView = stack.textView
+        coordinator.restoreScrollOffset = { $0 == documentID && hasSavedOffset ? 120 : nil }
+        coordinator.armScrollRestore(for: documentID)
+        #expect(coordinator.rebuildTextStorageAndStyle(
+            stack.textView, from: source, invalidateLayout: true, performanceDocumentID: documentID
+        ))
+        for _ in 0..<300 where coordinator.progressiveStyleSession != nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(coordinator.progressiveStyleSession == nil)
+        #expect(coordinator.pendingScrollRestoreDocumentId == nil)
+        if hasSavedOffset {
+            #expect(abs(stack.scrollView.contentView.bounds.origin.y - 120) <= 0.5)
+        }
+        var persistedDocument: String?
+        coordinator.onPersistScrollOffset = { document, _ in persistedDocument = document }
+        NativeTextViewWrapper.dismantleNSView(stack.scrollView, coordinator: coordinator)
+        #expect(persistedDocument == documentID)
     }
 
     @Test("表格展开使文档增高后仍停在真正底部")

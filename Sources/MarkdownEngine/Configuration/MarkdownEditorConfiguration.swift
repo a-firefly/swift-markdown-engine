@@ -29,6 +29,7 @@ public struct MarkdownEditorConfiguration: Sendable {
     public var codeBlock: CodeBlockStyle
     public var inlineCode: InlineCodeStyle
     public var lists: ListStyle
+    public var taskCheckbox: TaskCheckboxStyle
     public var headings: HeadingStyle
     public var imageEmbed: ImageEmbedStyle
     public var blockLatex: BlockLatexStyle
@@ -36,6 +37,7 @@ public struct MarkdownEditorConfiguration: Sendable {
     public var horizontalRule: HorizontalRuleStyle
     public var blockquote: BlockquoteStyle
     public var table: TableStyle
+    public var thematicBreak: ThematicBreakStyle
     public var link: LinkStyle
     public var paragraph: ParagraphStyle
     public var caret: CaretStyle
@@ -47,6 +49,10 @@ public struct MarkdownEditorConfiguration: Sendable {
     public var textInsets: TextInsets
     /// Centered reading-column width; wide tables break out to full width. nil = full width (default).
     public var readingWidth: CGFloat?
+    /// Whether table images reflow at every width change during live window resize.
+    /// Set to false to retain their images while dragging and reflow synchronously
+    /// when resizing ends, including any final width delivered by the host afterward.
+    public var rendersTablesDuringLiveResize: Bool
     public var spellChecking: SpellCheckingPolicy
     /// How the editor resolves its own height.
     ///
@@ -74,6 +80,22 @@ public struct MarkdownEditorConfiguration: Sendable {
     /// default: unregistered syntax stays literal text. Order defines match
     /// precedence among extensions; built-in constructs always win first.
     public var extensions: [any MarkdownExtension]
+    /// Let the caret and the I-beam take the ink of the extension span they sit
+    /// in, instead of `theme.bodyText` and the plain system pointer.
+    ///
+    /// Off by default. It only matters for an extension that INVERTS its
+    /// content (dark ink on a light block), where both cursors would otherwise
+    /// be drawn in the block's own color and disappear inside it. An extension
+    /// whose `contentAttributes` set no foreground is unaffected either way —
+    /// so this stays the embedder's explicit decision rather than something the
+    /// engine infers from a color it happens to see.
+    public var cursorFollowsSpanInk: Bool
+    /// Opt-in inline commands (e.g. `@font(size: 18){text}`). Empty by
+    /// default: an unregistered name stays literal text. Order defines match
+    /// precedence among directives; built-in constructs always win first.
+    public var directives: [any MarkdownDirective]
+    /// Marker configuration for ``directives`` (default `@`).
+    public var directiveSettings: DirectiveRegistrySettings
 
     public init(
         theme: MarkdownEditorTheme = .default,
@@ -82,6 +104,7 @@ public struct MarkdownEditorConfiguration: Sendable {
         codeBlock: CodeBlockStyle = .default,
         inlineCode: InlineCodeStyle = .default,
         lists: ListStyle = .default,
+        taskCheckbox: TaskCheckboxStyle = .default,
         headings: HeadingStyle = .default,
         imageEmbed: ImageEmbedStyle = .default,
         blockLatex: BlockLatexStyle = .default,
@@ -89,6 +112,7 @@ public struct MarkdownEditorConfiguration: Sendable {
         horizontalRule: HorizontalRuleStyle = .default,
         blockquote: BlockquoteStyle = .default,
         table: TableStyle = .default,
+        thematicBreak: ThematicBreakStyle = .default,
         link: LinkStyle = .default,
         paragraph: ParagraphStyle = .default,
         caret: CaretStyle = .default,
@@ -99,10 +123,14 @@ public struct MarkdownEditorConfiguration: Sendable {
         scrollers: ScrollersPolicy = .default,
         textInsets: TextInsets = .default,
         readingWidth: CGFloat? = nil,
+        rendersTablesDuringLiveResize: Bool = true,
         spellChecking: SpellCheckingPolicy = .default,
         heightBehavior: HeightBehavior = .scrolls,
         rawSourceMode: Bool = false,
-        extensions: [any MarkdownExtension] = []
+        extensions: [any MarkdownExtension] = [],
+        cursorFollowsSpanInk: Bool = false,
+        directives: [any MarkdownDirective] = [],
+        directiveSettings: DirectiveRegistrySettings = .default
     ) {
         self.theme = theme
         self.services = services
@@ -110,6 +138,7 @@ public struct MarkdownEditorConfiguration: Sendable {
         self.codeBlock = codeBlock
         self.inlineCode = inlineCode
         self.lists = lists
+        self.taskCheckbox = taskCheckbox
         self.headings = headings
         self.imageEmbed = imageEmbed
         self.blockLatex = blockLatex
@@ -117,6 +146,7 @@ public struct MarkdownEditorConfiguration: Sendable {
         self.horizontalRule = horizontalRule
         self.blockquote = blockquote
         self.table = table
+        self.thematicBreak = thematicBreak
         self.link = link
         self.paragraph = paragraph
         self.caret = caret
@@ -127,10 +157,14 @@ public struct MarkdownEditorConfiguration: Sendable {
         self.scrollers = scrollers
         self.textInsets = textInsets
         self.readingWidth = readingWidth
+        self.rendersTablesDuringLiveResize = rendersTablesDuringLiveResize
         self.spellChecking = spellChecking
         self.heightBehavior = heightBehavior
         self.rawSourceMode = rawSourceMode
         self.extensions = extensions
+        self.cursorFollowsSpanInk = cursorFollowsSpanInk
+        self.directives = directives
+        self.directiveSettings = directiveSettings
     }
 
     public static let `default` = MarkdownEditorConfiguration()
@@ -148,15 +182,21 @@ public struct SpellCheckingPolicy: Sendable {
     public var grammarChecking: Bool
     /// Mirrors `NSTextView.isAutomaticSpellingCorrectionEnabled`.
     public var automaticSpellingCorrection: Bool
+    /// Mirrors `NSTextView.isAutomaticQuoteSubstitutionEnabled` (smart quotes).
+    /// Markdown/LaTeX source usually wants straight `'` and `"`, so embedders
+    /// editing plain source can turn this off.
+    public var automaticQuoteSubstitution: Bool
 
     public init(
         continuousSpellChecking: Bool = true,
         grammarChecking: Bool = true,
-        automaticSpellingCorrection: Bool = true
+        automaticSpellingCorrection: Bool = true,
+        automaticQuoteSubstitution: Bool = true
     ) {
         self.continuousSpellChecking = continuousSpellChecking
         self.grammarChecking = grammarChecking
         self.automaticSpellingCorrection = automaticSpellingCorrection
+        self.automaticQuoteSubstitution = automaticQuoteSubstitution
     }
 
     public static let `default` = SpellCheckingPolicy()
@@ -445,6 +485,125 @@ public struct ListStyle: Sendable {
     }
 
     public static let `default` = ListStyle()
+}
+
+// MARK: - Task checkboxes
+
+/// SF Symbol names used to draw task-list checkboxes (`- [ ]` / `- [x]`).
+///
+/// Any SF Symbol available on the deployment target can be substituted, for
+/// example `"circle"` / `"checkmark.circle.fill"`. A name that doesn't
+/// resolve falls back to the corresponding default symbol at draw time, so a
+/// typo degrades to the stock look instead of drawing nothing. Tint colors
+/// stay theme-driven (`MarkdownEditorTheme/mutedText` unchecked,
+/// `MarkdownEditorTheme/bodyText` checked).
+public struct TaskCheckboxStyle: Sendable {
+    /// SF Symbol drawn for an unchecked task item (`[ ]`).
+    public var uncheckedSymbolName: String
+    /// SF Symbol drawn for a checked task item (`[x]`).
+    public var checkedSymbolName: String
+
+    public init(
+        uncheckedSymbolName: String = "square",
+        checkedSymbolName: String = "checkmark.square.fill"
+    ) {
+        self.uncheckedSymbolName = uncheckedSymbolName
+        self.checkedSymbolName = checkedSymbolName
+    }
+
+    public static let `default` = TaskCheckboxStyle()
+}
+
+// MARK: - Thematic breaks
+
+/// How each thematic-break marker draws.
+///
+/// CommonMark gives `---`, `***` and `___` one meaning and one rendering — a
+/// horizontal rule. The marker character survives into this struct so an
+/// embedder can give one of the three a different look without inventing
+/// syntax: a novel-style star divider on `***`, say, while `---` stays a rule.
+/// Every marker still parses as a thematic break and still exports as `<hr>`,
+/// so a document written this way reads correctly in any other editor.
+///
+/// A nil mark (the default for all three) draws the full-width rule. A non-nil
+/// mark is drawn CENTERED in the text container instead, in the body font, and
+/// the source characters stay hidden the way they already are — put a literal
+/// string here (`"* * *"`), not a symbol name. Pick one whose glyphs exist in
+/// EVERY font you ship: a glyph the body font lacks does not draw as tofu, it
+/// silently falls back to another typeface — `⁂` asked for in a serif lands as
+/// Helvetica mid-page — and the engine cannot tell that from a deliberate
+/// choice. An ASCII `*` is the safe end of that spectrum.
+///
+/// The mark is presentation only. The source text is untouched, the caret
+/// still reveals the raw `***` when it enters the line, and copy, export and
+/// find all see the original characters.
+public struct ThematicBreakStyle: Sendable {
+
+    /// A centered mark and the size it draws at.
+    ///
+    /// `scale` is a multiple of the body font size, so a mark keeps its
+    /// proportion when the reader changes the editor's font size. Above 1 the
+    /// break's line grows to fit, rather than the mark overlapping the
+    /// paragraphs around it.
+    ///
+    /// The mark is centered on its INK, not on its layout box. An asterisk is
+    /// drawn high in its em — its optical center sits about a quarter of the
+    /// font size above the lowercase center, and that gap grows with the size
+    /// — so box-centering would let the mark drift toward the top of the line
+    /// as it got bigger. Ink-centering holds it at the optical center of the
+    /// break at any scale, in any font, with no per-font tuning.
+    ///
+    /// A bare string literal works wherever a `Mark` is expected:
+    /// `config.thematicBreak.asteriskMark = "* * *"` is scale 1.
+    public struct Mark: Sendable, Equatable, ExpressibleByStringLiteral {
+        /// The literal text drawn, e.g. `"* * *"`.
+        public var text: String
+        /// Multiple of the body font size. 1 draws at body size.
+        public var scale: CGFloat
+
+        public init(_ text: String, scale: CGFloat = 1) {
+            self.text = text
+            self.scale = max(0.01, scale)
+        }
+
+        public init(stringLiteral value: String) {
+            self.init(value)
+        }
+    }
+
+    /// Centered mark drawn for a `---` break; nil draws the full-width rule.
+    public var dashMark: Mark?
+    /// Centered mark drawn for a `***` break; nil draws the full-width rule.
+    public var asteriskMark: Mark?
+    /// Centered mark drawn for a `___` break; nil draws the full-width rule.
+    public var underscoreMark: Mark?
+
+    public init(
+        dashMark: Mark? = nil,
+        asteriskMark: Mark? = nil,
+        underscoreMark: Mark? = nil
+    ) {
+        self.dashMark = dashMark
+        self.asteriskMark = asteriskMark
+        self.underscoreMark = underscoreMark
+    }
+
+    public static let `default` = ThematicBreakStyle()
+}
+
+extension ThematicBreakStyle {
+    /// The mark configured for a marker character, or nil to draw the rule.
+    /// The parser has already proven the character is one of the three
+    /// (`BlockParser.isThematicBreak`), so `default` is unreachable in practice
+    /// and falls back to the rule rather than guessing.
+    func mark(forMarker marker: unichar) -> Mark? {
+        switch marker {
+        case 0x2D: return dashMark        // -
+        case 0x2A: return asteriskMark    // *
+        case 0x5F: return underscoreMark  // _
+        default: return nil
+        }
+    }
 }
 
 // MARK: - Headings

@@ -120,12 +120,15 @@ extension MarkdownStyler {
     /// every table re-parses+re-hashes every keystroke.
     private static let tableMetaCap = 8192
     private static let tableMetaLock = NSLock()
-    private static var tableMetaCache: [String: (parsed: ParsedTable?, hash: Int)] = [:]
-    private static var tableMetaOrder: [String] = []
+    private static var tableMetaCache: [Data: (parsed: ParsedTable?, hash: Int)] = [:]
+    private static var tableMetaOrder: [Data] = []
 
     static func tableMeta(for source: String) -> (parsed: ParsedTable?, hash: Int) {
+        // 原始 UTF-8 字节决定缓存身份；Swift String 的规范等价比较会合并
+        // UTF-16 长度不同的源码，复用错误的 cell/marker 范围，且放大热路径比较成本。
+        let key = Data(source.utf8)
         tableMetaLock.lock()
-        if let cached = tableMetaCache[source] {
+        if let cached = tableMetaCache[key] {
             tableMetaLock.unlock()
             return cached
         }
@@ -134,9 +137,9 @@ extension MarkdownStyler {
         let computed = (parseTableSource(source), stableTableContentHash(for: source))
 
         tableMetaLock.lock()
-        if tableMetaCache[source] == nil {
-            tableMetaCache[source] = computed
-            tableMetaOrder.append(source)
+        if tableMetaCache[key] == nil {
+            tableMetaCache[key] = computed
+            tableMetaOrder.append(key)
             if tableMetaOrder.count > tableMetaCap {
                 tableMetaCache[tableMetaOrder.removeFirst()] = nil
             }
@@ -156,7 +159,11 @@ extension MarkdownStyler {
         appearance: NSAppearance,
         availableWidth: CGFloat
     ) -> (image: NSImage, rendered: Bool) {
-        let widthKey = Int(availableWidth.rounded())
+        // Rendering consumes the exact point width. Key it losslessly as well:
+        // fractional SwiftUI/split-view widths can differ by more than 0.5 pt
+        // while rounding to the same integer, which would otherwise reuse a
+        // stale image with the wrong wrapping, height, or right inset.
+        let widthKey = Double(availableWidth).bitPattern
         // The extension registry is part of the key: `==x==` in a cell renders
         // highlighted under one config and literal under another — those must
         // never share a cached image.
@@ -266,7 +273,14 @@ extension MarkdownStyler {
             if rendered { renderedCount += 1 }
             let imageBounds = CGRect(x: 0, y: 0, width: image.size.width, height: image.size.height)
             // Wide tables → scrollable mode (NSScrollView overlay); narrow → collapsed.
-            let isWide = image.size.width > containerWidth + 0.5
+            // Geometry is fractional in split-view and SwiftUI layouts. Use
+            // only a floating-point noise allowance here; a real sub-point
+            // overflow still needs horizontal scrolling.
+            let widthEpsilon = max(
+                image.size.width.ulp,
+                containerWidth.ulp
+            ) * 8
+            let isWide = image.size.width - containerWidth > widthEpsilon
             let computedSourceID = stableTableSourceID(
                 for: source,
                 occurrenceIndex: occurrenceIndex
@@ -289,6 +303,7 @@ extension MarkdownStyler {
                     * ctx.configuration.table.paragraphSpacingFactor,
                 alignment: .left,
                 mode: mode,
+                restyleOnWidthChange: true,
                 ctx: ctx,
                 attrs: &attrs
             )
@@ -311,7 +326,7 @@ extension MarkdownStyler {
             text: ns,
             scoped: false
         )
-        let header = node.header.cells.map { ns.substring(with: $0.range) }
+        let header = node.header.cells.map { unescapeTablePipes(ns.substring(with: $0.range)) }
         let alignments = node.alignments
         guard !header.isEmpty, !alignments.isEmpty else { return nil }
 
@@ -325,7 +340,7 @@ extension MarkdownStyler {
         let paddedHeader = pad(header, to: columnCount, with: "")
         let paddedAlign = pad(alignments, to: columnCount, with: .left)
         let rows = node.rows.map { row in
-            pad(row.cells.map { ns.substring(with: $0.range) }, to: columnCount, with: "")
+            pad(row.cells.map { unescapeTablePipes(ns.substring(with: $0.range)) }, to: columnCount, with: "")
         }
 
         return ParsedTable(
@@ -336,7 +351,37 @@ extension MarkdownStyler {
         )
     }
 
+    private static func unescapeTablePipes(_ source: String) -> String {
+        guard source.contains("\\") else { return source }
+        var result = ""
+        var escaped = false
+        for character in source {
+            if escaped {
+                if character != "|" { result.append("\\") }
+                result.append(character)
+                escaped = false
+            } else if character == "\\" {
+                escaped = true
+            } else {
+                result.append(character)
+            }
+        }
+        if escaped { result.append("\\") }
+        return result
+    }
+
     // MARK: - Inline-formatted cell strings
+
+    /// `<br>` → a real newline. A GFM row IS one source line, so `<br>` is the
+    /// only in-cell line break the format has; without this it drew literally.
+    static func expandCellLineBreaks(_ raw: String) -> String {
+        guard raw.contains("<") else { return raw }
+        return raw.replacingOccurrences(
+            of: #"<br\s*/?>"#,
+            with: "\n",
+            options: [.regularExpression, .caseInsensitive]
+        )
+    }
 
     /// Raw cell → `NSAttributedString`: inline markdown applied, markers stripped, LaTeX as attachments.
     static func formattedCellString(
@@ -358,6 +403,9 @@ extension MarkdownStyler {
         let out = NSMutableAttributedString()
         var extensionsByID: [String: any MarkdownExtension] = [:]
         for ext in extensions { extensionsByID[ext.id] = ext }
+        // Substituted BEFORE inline parsing so the AST offsets index the same
+        // string that gets drawn.
+        let raw = expandCellLineBreaks(raw)
         appendInlineCell(
             InlineParser.parse(raw, registry: ExtensionRegistry(extensions: extensions)),
             in: raw as NSString, into: out,
@@ -424,15 +472,28 @@ extension MarkdownStyler {
                     recurse(extNode.children, font)
                 }
                 if out.length > start, let ext = extensionsByID[extNode.extensionID] {
-                    out.addAttributes(ext.contentAttributes(theme: theme),
-                                      range: NSRange(location: start, length: out.length - start))
+                    let span = NSRange(location: start, length: out.length - start)
+                    var attributes = ext.contentAttributes(theme: theme)
+                    // A cell rasterizes through NSAttributedString drawing, which
+                    // knows nothing of the line-box fill the layout fragment paints
+                    // — fall back to the glyph-box background so a highlight inside
+                    // a table still has one.
+                    if let fill = attributes.removeValue(forKey: .markdownBlockBackground) {
+                        attributes[.backgroundColor] = fill
+                    }
+                    out.addAttributes(attributes, range: span)
                 }
             case .code(_, let content):
                 out.append(NSAttributedString(string: ns.substring(with: content), attributes: [
                     .font: codeFont, .backgroundColor: codeBackgroundColor, .foregroundColor: textColor
                 ]))
             case .inlineLatex(let range, let content, _):
-                if let entry = latex.render(latex: ns.substring(with: content), fontSize: pointSize, theme: theme) {
+                if let entry = latex.render(
+                    latex: ns.substring(with: content),
+                    mode: .inline,
+                    fontSize: pointSize,
+                    theme: theme
+                ) {
                     let attachment = NSTextAttachment()
                     attachment.image = entry.image
                     attachment.bounds = CGRect(x: 0, y: entry.baselineOffset,
@@ -534,8 +595,17 @@ extension MarkdownStyler {
         }
         var maxWidths = [CGFloat](repeating: minColumnContentWidth, count: columnCount)
         var minWidths = [CGFloat](repeating: minColumnContentWidth, count: columnCount)
+        // `size()` lays a cell out as ONE line, so a cell broken by `<br>`
+        // would report the sum of its lines as its natural width.
+        func naturalWidth(_ cell: NSAttributedString) -> CGFloat {
+            guard cell.string.contains("\n") else { return ceil(cell.size().width) }
+            return ceil(cell.boundingRect(
+                with: NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude),
+                options: [.usesLineFragmentOrigin]
+            ).width)
+        }
         func considerCell(_ cell: NSAttributedString, col: Int) {
-            maxWidths[col] = max(maxWidths[col], ceil(cell.size().width))
+            maxWidths[col] = max(maxWidths[col], naturalWidth(cell))
             minWidths[col] = max(minWidths[col], widestUnbreakableSegment(cell))
         }
         for (i, cell) in headerCells.enumerated() where i < columnCount {
@@ -568,7 +638,7 @@ extension MarkdownStyler {
                 let extra = contentAvailable - sumMin
                 let totalStretch = sumMax - sumMin
                 columnWidths = zip(minWidths, maxWidths).map { mn, mx in
-                    mn + ((mx - mn) / totalStretch * extra).rounded(.down)
+                    mn + (mx - mn) / totalStretch * extra
                 }
             }
         }
@@ -699,6 +769,17 @@ extension MarkdownStyler {
     /// Container width with fallback chain for "styler runs before layout" case.
     static func effectiveContainerWidth(for ctx: StylingContext) -> CGFloat {
         if let container = ctx.layoutBridge?.firstTextContainer {
+            // During SwiftUI-hosted window resizing, NSTextView bounds can be
+            // updated before a width-tracking NSTextContainer publishes its
+            // derived size. The view is the width owner in this mode, so use
+            // its live geometry instead of rerasterizing tables at a stale
+            // container width. Fixed reading columns do not track the view and
+            // continue to use their explicit container width below.
+            if container.widthTracksTextView, let textView = container.textView {
+                let inset = textView.textContainerInset
+                let usable = textView.bounds.width - inset.width * 2
+                if usable.isFinite, usable > 0 { return usable }
+            }
             let raw = container.size.width
             if raw.isFinite, raw > 0, raw < 100_000 { return raw }
             if let textView = container.textView {
@@ -716,7 +797,7 @@ extension MarkdownStyler {
     static func stableTableContentHash(for source: String) -> Int {
         var hasher = Hasher()
         hasher.combine("table-overlay-v1")
-        hasher.combine(source)
+        hasher.combine(Data(source.utf8))
         return hasher.finalize()
     }
 
@@ -724,7 +805,7 @@ extension MarkdownStyler {
     static func stableTableSourceID(for source: String, occurrenceIndex: Int) -> Int {
         var hasher = Hasher()
         hasher.combine("table-overlay-v2")
-        hasher.combine(source)
+        hasher.combine(Data(source.utf8))
         hasher.combine(occurrenceIndex)
         return hasher.finalize()
     }

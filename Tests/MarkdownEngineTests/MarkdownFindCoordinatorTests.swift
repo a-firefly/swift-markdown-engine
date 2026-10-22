@@ -6,6 +6,7 @@ import Testing
 @MainActor
 @Suite("Markdown find coordinator")
 struct MarkdownFindCoordinatorTests {
+    private static var retainedWindows: [NSWindow] = []
     @Test("a new query starts at the editor selection anchor")
     func initialMatchUsesSelectionAnchor() {
         let (coordinator, textView) = makeEditor(storageText: "one one one")
@@ -269,6 +270,12 @@ struct MarkdownFindCoordinatorTests {
         textView.isEditable = true
         textView.allowsUndo = true
         scrollView.documentView = textView
+        let window = NSWindow(
+            contentRect: scrollView.frame,
+            styleMask: [.borderless], backing: .buffered, defer: false
+        )
+        window.contentView = scrollView
+        Self.retainedWindows.append(window)
 
         var storedBinding = storageText
         let coordinator = NativeTextViewCoordinator(

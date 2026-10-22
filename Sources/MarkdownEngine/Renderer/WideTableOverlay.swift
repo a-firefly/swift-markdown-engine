@@ -20,7 +20,8 @@ enum WideTableOverlayIndex {
     /// 再用完整表格范围和视口字符范围求交，不能只在视口范围内找锚点属性。
     static func candidates(
         in attributedString: NSAttributedString,
-        intersecting scanRange: NSRange
+        intersecting scanRange: NSRange,
+        knownAnchorRanges: [NSRange]? = nil
     ) -> [WideTableOverlayCandidate] {
         guard attributedString.length > 0,
               scanRange.location != NSNotFound,
@@ -29,13 +30,27 @@ enum WideTableOverlayIndex {
             location: 0,
             length: attributedString.length
         )
-        var result: [WideTableOverlayCandidate] = []
-        attributedString.enumerateAttribute(
-            .scrollableBlockSourceID,
-            in: documentRange,
-            options: []
-        ) { value, anchorRange, _ in
-            guard let sourceID = value as? Int else { return }
+        var anchors: [NSRange] = knownAnchorRanges ?? []
+        if knownAnchorRanges == nil {
+            attributedString.enumerateAttribute(
+                .scrollableBlockSourceID,
+                in: documentRange,
+                options: []
+            ) { value, range, _ in
+                if value is Int { anchors.append(range) }
+            }
+        }
+        return anchors.compactMap { anchorRange in
+            guard anchorRange.location != NSNotFound,
+                  anchorRange.location >= 0,
+                  anchorRange.length > 0,
+                  anchorRange.length <= attributedString.length,
+                  anchorRange.location <= attributedString.length - anchorRange.length,
+                  let sourceID = attributedString.attribute(
+                    .scrollableBlockSourceID,
+                    at: anchorRange.location,
+                    effectiveRange: nil
+                  ) as? Int else { return nil }
             let fullRange = (
                 attributedString.attribute(
                     .scrollableBlockFullRange,
@@ -43,16 +58,11 @@ enum WideTableOverlayIndex {
                     effectiveRange: nil
                 ) as? NSValue
             )?.rangeValue ?? anchorRange
-            guard NSIntersectionRange(fullRange, scanRange).length > 0 else {
-                return
-            }
-            result.append(WideTableOverlayCandidate(
-                sourceID: sourceID,
-                anchorRange: anchorRange,
-                fullRange: fullRange
-            ))
+            guard NSIntersectionRange(fullRange, scanRange).length > 0 else { return nil }
+            return WideTableOverlayCandidate(
+                sourceID: sourceID, anchorRange: anchorRange, fullRange: fullRange
+            )
         }
-        return result
     }
 }
 
@@ -215,11 +225,21 @@ final class WideTableImageView: NSImageView {
 
 extension NativeTextView {
 
-    /// Throttle rebuild/resize/scroll bursts to at most one reconcile per frame.
-    /// This must not be a trailing-edge debounce: bounds notifications keep arriving
-    /// during live scrolling, and repeatedly cancelling the pending pass leaves the
-    /// transparent collapsed table source on screen without its visible overlay.
-    func updateWideTableOverlays() {
+    /// 普通滚动复用同一更新任务；宽度事务可立即更新，避免覆盖层落后一帧。
+    func updateWideTableOverlays(
+        immediately: Bool = false,
+        layoutAlreadySettled: Bool = false,
+        knownWideTableAnchorRanges: [NSRange]? = nil
+    ) {
+        if immediately {
+            wideTableOverlayUpdateWorkItem?.cancel()
+            wideTableOverlayUpdateWorkItem = nil
+            performWideTableOverlayUpdate(
+                layoutAlreadySettled: layoutAlreadySettled,
+                knownWideTableAnchorRanges: knownWideTableAnchorRanges
+            )
+            return
+        }
         guard wideTableOverlayUpdateWorkItem == nil else { return }
         let workItem = DispatchWorkItem { [weak self] in
             guard let self else { return }
@@ -227,10 +247,7 @@ extension NativeTextView {
             self.performWideTableOverlayUpdate()
         }
         wideTableOverlayUpdateWorkItem = workItem
-        DispatchQueue.main.asyncAfter(
-            deadline: .now() + 0.016,
-            execute: workItem
-        )
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.016, execute: workItem)
     }
 
     /// Cheap per-frame overlay shift when the container moves the text view
@@ -262,7 +279,10 @@ extension NativeTextView {
     }
 
     /// Walk storage; create / position / destroy overlays to match attrs.
-    func performWideTableOverlayUpdate() {
+    func performWideTableOverlayUpdate(
+        layoutAlreadySettled: Bool = false,
+        knownWideTableAnchorRanges: [NSRange]? = nil
+    ) {
         guard let storage = textStorage,
               let bridge = layoutBridge,
               let container = bridge.firstTextContainer,
@@ -272,6 +292,10 @@ extension NativeTextView {
             return
         }
 
+        if let knownWideTableAnchorRanges, knownWideTableAnchorRanges.isEmpty {
+            removeAllWideTableOverlays()
+            return
+        }
         let containerWidth = container.size.width
         guard containerWidth.isFinite, containerWidth > 0 else { return }
         // Breakout: tables span full width, flush with the text column's left.
@@ -291,7 +315,8 @@ extension NativeTextView {
         var seenSourceIDs: Set<Int> = []
         let candidates = WideTableOverlayIndex.candidates(
             in: storage,
-            intersecting: scanRange
+            intersecting: scanRange,
+            knownAnchorRanges: knownWideTableAnchorRanges
         )
         for candidate in candidates {
             let sourceID = candidate.sourceID
@@ -304,12 +329,6 @@ extension NativeTextView {
                   ) as? NSImage
             else { continue }
             seenSourceIDs.insert(sourceID)
-
-            if let start = tcs.location(tcs.documentRange.location, offsetBy: attrRange.location),
-               let end = tcs.location(start, offsetBy: attrRange.length),
-               let textRange = NSTextRange(location: start, end: end) {
-                tlm.ensureLayout(for: textRange)
-            }
 
             let anchorRect = bridge.boundingRect(forCharacterRange: attrRange, in: container)
             guard !anchorRect.isEmpty else { continue }
@@ -358,7 +377,8 @@ extension NativeTextView {
             // Keep a tall overlay while any part of it is still near the visual
             // viewport. This also covers transiently stale TextKit viewport ranges
             // during momentum scrolling, preventing remove/recreate flicker.
-            if !retentionRect.isEmpty,
+            if knownWideTableAnchorRanges == nil,
+               !retentionRect.isEmpty,
                overlay.frame.intersects(retentionRect) {
                 continue
             }

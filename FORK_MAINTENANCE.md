@@ -9,9 +9,10 @@ fork。该 fork 将 mdnote 特有的 TextKit 2 展示和输入行为保留在引
 
 - `origin`：`https://github.com/a-firefly/swift-markdown-engine.git`
 - `upstream`：`https://github.com/nodes-app/swift-markdown-engine.git`
-- 上游基线：upstream `0.10.0`，commit
-  `665f7c46aa4933fdf714f558ef975067f7932421`
-- 基线 tag：`mdnote-0.1.0-upstream-0.10.0`
+- 上游基线：upstream `0.14.0`，commit
+  `5ed9dd8d7eea0c77e93a91462836f4a3ef52424c`
+- 初始 fork tag：`mdnote-0.1.0-upstream-0.10.0`（历史基线）
+- 本次同步分支：`sync/upstream-0.14.0`；人工交互和完整 UI 验收完成前不创建发布 tag。
 
 开发期间，应用通过本地 Swift Package 引用使用该 checkout。发布 mdnote
 版本时必须引用不可变的 fork tag，不得使用未锁定的分支。
@@ -53,3 +54,47 @@ xcodebuild test -scheme mdnote -destination 'platform=macOS'
 核心 `MarkdownEngine` target 必须保持不强制引入任何第三方运行时依赖。
 HighlighterSwift 和 SwiftMath 必须继续分别位于可选产品
 `MarkdownEngineCodeBlocks` 和 `MarkdownEngineLatex` 之后。
+
+## 0.14.0 同步决策
+
+本次从完整本地 HEAD `4a900d1` 合并固定上游 tag，不包含 tag 后提交。
+保留 mdnote 的 AST、Presentation、固定行高、查找背景恢复、图片视口调度、
+UUID 链接、大纲、焦点和每文档 undo/redo。
+
+- 格式化和图片命令只通过 coordinator 写回 storage 形态，不得另排 display 文本回写。
+- 代码块 token 缓存在每次重建时更新，raw 模式清空，并保留 range 边界保护。
+- 表格转义竖线在本地 AST 决定边界；渲染投影不修改原始 cell range。
+- 表格元数据缓存与 sourceID 使用精确 UTF-8 字节身份，避免规范等价字符串复用错误的 UTF-16 范围，
+  并减少大型混合文档中重复的 Unicode 规范比较。
+- 表格宽度事务采用同步协调；滚动仍复用任务并保留本地视口扫描和 overlay 保留策略。
+- 非渐进重建使用 detached string 和 flattened runs；渐进首屏只批量更新属性，
+  不对相同正文重复发出整篇 editedCharacters。局部事务使用 overlap index。
+- 未闭合代码 fence 仍延伸至 EOF。本地 AST 已支持渲染、HTML 和 Return 补全，
+  因而不采用上游 `f058b63` 针对旧 tokenizer 的未闭合 fence 分类。
+- mdnote sourceWhitespace 列表关闭输入辅助后仍渲染；链接目标优先使用宿主配置色。
+- 上游宿主滚动恢复需要等待本地渐进加载完成；完成后释放恢复状态，允许 teardown 保存。
+- 指令补全请求和行内替换一样，必须在共享 NSTextView 完成文档切换后才应用。
+- 指令系统保持可选；mdnote 不注册指令。HighlighterSwift 与 Atom One Light/Dark 保留。
+
+应用侧的同步任务、测试结果和未完成验收见
+`../mdnote/Docs/Plan/markdown-engine-0.14.0-upgrade.md`。
+
+新增长文性能基准默认跳过，可单独执行：
+
+```sh
+MDE_UPGRADE_BENCHMARK=1 MDE_UPGRADE_SOAK_SECONDS=300 \
+  swift test --filter UpgradePerformanceTests
+```
+
+样本为 10,000 段落、约 1.4 MiB 的混合 Markdown；记录首屏、后台完成、输入
+P50/P95、滚动、切换和内存。计时为同机 Debug 样本，不能宣称普遍倍数收益。
+
+## 本次候选验证（2026-10-22）
+
+- 完整引擎回归：核心 837 tests / 113 suites；公式适配器 1 test，通过。
+- 应用构建、完整 mdnoteTests（676 tests / 116 suites）、4 次 Light/Dark 启动与编辑器
+  混合文档窗口测试通过。应用测试使用 `-enableCodeCoverage NO` 避免本机 Xcode profile 收集停滞。
+- 环境：Xcode 27.0、macOS 26.7。最低部署版本未改变，尚未实机验收 macOS 14.1。
+- 长文冷加载后台完成仍慢于旧版，性能门槛未通过；五分钟内存观察未见持续增长。
+- 完整应用 UI suite 的跨容器 fixture 目录读取停滞；中文 IME、触控板边缘与其余人工矩阵仍待验收。
+- 本分支是未发布同步候选，不创建正式 tag、不推送远程。上述门槛通过后再按版本策略发布。
