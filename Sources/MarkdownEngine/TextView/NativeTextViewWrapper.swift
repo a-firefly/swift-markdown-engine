@@ -513,6 +513,11 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
 
         let isNodeSwitch = context.coordinator.documentId != documentId
         if isNodeSwitch {
+            if let outgoingID = context.coordinator.documentId {
+                context.coordinator.documentSelections[outgoingID] = DocumentSelectionSnapshot(
+                    displayText: textView.string, range: textView.selectedRange()
+                )
+            }
             // Do this before any update fast-path can return. Two notes may
             // have identical text, and pending replacements also return early;
             // both are still real document switches that must enter viewing.
@@ -540,6 +545,14 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         // Drop remembered offsets for documents no longer retained (always keep
         // the current one). Only rebuilds the dict when something must go.
         if let retained = retainedScrollDocumentIds {
+            let needsSelectionPrune = context.coordinator.documentSelections.keys.contains {
+                $0 != documentId && !retained.contains($0)
+            }
+            if needsSelectionPrune {
+                context.coordinator.documentSelections = context.coordinator.documentSelections.filter {
+                    $0.key == documentId || retained.contains($0.key)
+                }
+            }
             let needsPrune = context.coordinator.scrollOffsets.keys.contains { key in
                 key != documentId && !retained.contains(key)
             }
@@ -800,7 +813,8 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
             performanceDocumentID:
                 isNodeSwitch || !context.coordinator.didInitialFormatting
                     ? documentId
-                    : nil
+                    : nil,
+            restoringDocumentSelection: isNodeSwitch
         )
         if !usesProgressiveStyling {
             textView.recalcOverscroll(for: nsView)

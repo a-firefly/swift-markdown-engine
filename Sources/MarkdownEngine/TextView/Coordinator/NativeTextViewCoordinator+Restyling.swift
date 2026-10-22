@@ -25,7 +25,8 @@ extension NativeTextViewCoordinator {
         _ textView: NSTextView,
         from text: String,
         invalidateLayout: Bool = false,
-        performanceDocumentID: String? = nil
+        performanceDocumentID: String? = nil,
+        restoringDocumentSelection: Bool = false
     ) -> Bool {
         cancelProgressiveStyling()
         let rebuildStartedAt = PerfTrace.timestamp()
@@ -60,6 +61,13 @@ extension NativeTextViewCoordinator {
         lastComputedStorage = text
         previousDisplayLength = (displayText as NSString).length
         let nsDisplay = displayText as NSString
+        let restoredSelection: NSRange? = restoringDocumentSelection
+            ? documentId.flatMap { documentSelections[$0]?.restoredRange(in: displayText) }
+                ?? NSRange(location: 0, length: 0)
+            : nil
+        if let restoredSelection {
+            textView.setSelectedRange(restoredSelection)
+        }
         // Fresh document baseline: drop the incremental parse state and reseed
         // the backtick census (a stale count from the previous document would
         // force a spurious full-document restyle on the first keystroke).
@@ -217,6 +225,10 @@ extension NativeTextViewCoordinator {
             textView.textStorage?.setAttributedString(built)
         }
         textView.textStorage?.endEditing()
+        // 整体替换 attributed string 会再次将选区移到末尾，布局前重放已校验的范围。
+        if let restoredSelection {
+            textView.setSelectedRange(restoredSelection)
+        }
 
         (textView as? NativeTextView)?.refreshBlockImageViewportOverscan()
 

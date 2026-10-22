@@ -10,6 +10,22 @@
 import AppKit
 import SwiftUI
 
+struct DocumentSelectionSnapshot {
+    let displayText: String
+    let range: NSRange
+
+    func restoredRange(in text: String) -> NSRange {
+        let length = (text as NSString).length
+        // 展示正文必须逐字节一致；规范等价字符串也可能具有不同的 UTF-16 范围。
+        guard displayText.utf8.elementsEqual(text.utf8),
+              range.location != NSNotFound, range.location >= 0, range.length >= 0,
+              range.location <= length, range.length <= length - range.location else {
+            return NSRange(location: 0, length: 0)
+        }
+        return range
+    }
+}
+
 /// `NSTextViewDelegate` that bridges ``NativeTextViewWrapper`` and the
 /// underlying `NSTextView`.
 ///
@@ -18,6 +34,8 @@ import SwiftUI
 /// in extensions (Autocorrect, CodeBlocks, Find, InlineSelection,
 /// Notifications, Restyling, TextDelegate, WritingTools).
 public final class NativeTextViewCoordinator: NSObject, NSTextViewDelegate {
+    // 与滚动和撤销一样按文档保存，正文或链接展示变化时不重放旧坐标。
+    var documentSelections: [String: DocumentSelectionSnapshot] = [:]
     var documentId: String?
     /// Remembered scroll offset (`bounds.origin.y`) per `documentId` — saved on
     /// switch-away, restored on switch-back. Dies with the coordinator, so an
