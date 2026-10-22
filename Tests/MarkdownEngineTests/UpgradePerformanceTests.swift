@@ -57,6 +57,10 @@ struct UpgradePerformanceTests {
         #expect(coordinator.progressiveStyleSession == nil)
         #expect(textView.string == source)
         let complete = milliseconds(started.duration(to: clock.now))
+        // 同机对照时显式设置门槛；普通单测不受机器速度影响。
+        if let limit = ProcessInfo.processInfo.environment["MDE_UPGRADE_MAX_COMPLETE_MS"].flatMap(Double.init) {
+            #expect(complete <= limit, "长文后台完成耗时超过同机回归门槛")
+        }
         let scrollView = try #require(textView.enclosingScrollView)
         let maximumY = max(0, (scrollView.documentView?.bounds.height ?? 0) - scrollView.contentView.bounds.height)
         var scrollTimes: [Double] = []

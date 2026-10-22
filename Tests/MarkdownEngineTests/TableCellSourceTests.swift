@@ -59,6 +59,20 @@ struct TableCellSourceTests {
         #expect(ns.substring(with: row.cells[1].range) == "right")
     }
 
+    @Test("共同长表头不能让不同行内容的表格哈希集中碰撞")
+    func tableHashesIncludeContentAfterLongSharedHeader() {
+        let header = "| 编号 | 模块 | 类型 | 职责 | 备注 | 状态 | 输入 | 输出 |\n|---|---|---|---|---|---|---|---|\n"
+        let sources = (1_000..<1_256).map {
+            header + "| \($0) | 引擎 | AST | 布局 | 基线 | 完成 | 原文 | 视图 |"
+        }
+        let cacheHashes = Set(sources.map { MarkdownStyler.TableSourceKey($0).hashValue })
+        #expect(cacheHashes.count == sources.count)
+        let contentHashes = Set(sources.map { MarkdownStyler.stableTableContentHash(for: $0) })
+        let sourceIDs = Set(sources.map { MarkdownStyler.stableTableSourceID(for: $0, occurrenceIndex: 0) })
+        #expect(contentHashes.count == sources.count)
+        #expect(sourceIDs.count == sources.count)
+    }
+
     @Test("表格元数据缓存不能合并 UTF-16 长度不同的规范等价源码")
     func metadataCacheKeepsExactSourceIdentity() throws {
         let composed = "| \u{00e9} | B |\n|---|---|\n| value | tail |"

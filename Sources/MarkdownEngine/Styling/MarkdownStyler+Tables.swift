@@ -120,13 +120,27 @@ extension MarkdownStyler {
     /// every table re-parses+re-hashes every keystroke.
     private static let tableMetaCap = 8192
     private static let tableMetaLock = NSLock()
-    private static var tableMetaCache: [Data: (parsed: ParsedTable?, hash: Int)] = [:]
-    private static var tableMetaOrder: [Data] = []
+    /// 精确字节相等，同时完整散列源码。Data 的默认散列可能只采样前缀，
+    /// 共同长表头会让大量不同表格进入同一桶，放大每个渐进分块的缓存查询成本。
+    struct TableSourceKey: Hashable {
+        private let bytes: Data
+
+        init(_ source: String) {
+            bytes = Data(source.utf8)
+        }
+
+        func hash(into hasher: inout Hasher) {
+            bytes.withUnsafeBytes { hasher.combine(bytes: $0) }
+        }
+    }
+
+    private static var tableMetaCache: [TableSourceKey: (parsed: ParsedTable?, hash: Int)] = [:]
+    private static var tableMetaOrder: [TableSourceKey] = []
 
     static func tableMeta(for source: String) -> (parsed: ParsedTable?, hash: Int) {
         // 原始 UTF-8 字节决定缓存身份；Swift String 的规范等价比较会合并
         // UTF-16 长度不同的源码，复用错误的 cell/marker 范围，且放大热路径比较成本。
-        let key = Data(source.utf8)
+        let key = TableSourceKey(source)
         tableMetaLock.lock()
         if let cached = tableMetaCache[key] {
             tableMetaLock.unlock()
@@ -797,7 +811,7 @@ extension MarkdownStyler {
     static func stableTableContentHash(for source: String) -> Int {
         var hasher = Hasher()
         hasher.combine("table-overlay-v1")
-        hasher.combine(Data(source.utf8))
+        hasher.combine(TableSourceKey(source))
         return hasher.finalize()
     }
 
@@ -805,7 +819,7 @@ extension MarkdownStyler {
     static func stableTableSourceID(for source: String, occurrenceIndex: Int) -> Int {
         var hasher = Hasher()
         hasher.combine("table-overlay-v2")
-        hasher.combine(Data(source.utf8))
+        hasher.combine(TableSourceKey(source))
         hasher.combine(occurrenceIndex)
         return hasher.finalize()
     }

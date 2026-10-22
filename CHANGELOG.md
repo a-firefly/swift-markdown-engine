@@ -15,7 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - 指令补全等待目标文档切换完成；渐进长文完成宿主滚动恢复后释放恢复状态。
 - 表格缓存与 sourceID 改用精确字节身份，修复规范等价源码混淆 UTF-16 坐标的问题。
 - 保留未闭合 fence 的本地渲染/导出契约、链接配置色及关闭输入辅助后的列表展示。
-- 增加接口组合回归和默认跳过的长文性能基准；发布 tag 等待性能、完整 UI 和人工验收。
+- 修复长文加载的重复全文表格/布局工作，以及精确源码缓存的共同前缀哈希碰撞；
+  同机标准样本后台完成从约 74 s 降为约 50 s，旧版复核约 57 s。
+- 增加接口组合回归和默认跳过的长文性能基准；发布 tag 仍等待完整 UI 和人工验收。
 
 ### Changed
 - **Breaking**: `EmbeddedImageProvider` now requires the asynchronous

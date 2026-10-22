@@ -66,7 +66,11 @@ UUID 链接、大纲、焦点和每文档 undo/redo。
 - 表格转义竖线在本地 AST 决定边界；渲染投影不修改原始 cell range。
 - 表格元数据缓存与 sourceID 使用精确 UTF-8 字节身份，避免规范等价字符串复用错误的 UTF-16 范围，
   并减少大型混合文档中重复的 Unicode 规范比较。
-- 表格宽度事务采用同步协调；滚动仍复用任务并保留本地视口扫描和 overlay 保留策略。
+- 表格宽度事务采用同步协调；渐进加载期间只更新已完成前缀的表格，尾部使用最新宽度
+  逐段处理，全文高度测量仍在渐进完成阶段执行，避免额外全文渲染和布局。
+- 精确源码键必须对完整 UTF-8 字节散列，不能直接依赖 `Data` 默认散列；共同长表头
+  样本曾出现 256 张不同表格只有 1 个哈希，导致缓存查询成本放大和 source ID 碰撞。
+- 滚动仍复用任务并保留本地视口扫描和 overlay 保留策略。
 - 非渐进重建使用 detached string 和 flattened runs；渐进首屏只批量更新属性，
   不对相同正文重复发出整篇 editedCharacters。局部事务使用 overlap index。
 - 未闭合代码 fence 仍延伸至 EOF。本地 AST 已支持渲染、HTML 和 Return 补全，
@@ -82,19 +86,23 @@ UUID 链接、大纲、焦点和每文档 undo/redo。
 新增长文性能基准默认跳过，可单独执行：
 
 ```sh
-MDE_UPGRADE_BENCHMARK=1 MDE_UPGRADE_SOAK_SECONDS=300 \
+MDE_UPGRADE_BENCHMARK=1 MDE_UPGRADE_MAX_COMPLETE_MS=60000 \
   swift test --filter UpgradePerformanceTests
 ```
 
 样本为 10,000 段落、约 1.4 MiB 的混合 Markdown；记录首屏、后台完成、输入
-P50/P95、滚动、切换和内存。计时为同机 Debug 样本，不能宣称普遍倍数收益。
+P50/P95、滚动、切换和内存。可用 `MDE_UPGRADE_SOAK_SECONDS=300` 追加五分钟观察。
+60 s 是本机显式设置的回归门槛；计时为同机 Debug 样本，不能宣称普遍倍数收益。
 
 ## 本次候选验证（2026-10-22）
 
-- 完整引擎回归：核心 837 tests / 113 suites；公式适配器 1 test，通过。
-- 应用构建、完整 mdnoteTests（676 tests / 116 suites）、4 次 Light/Dark 启动与编辑器
-  混合文档窗口测试通过。应用测试使用 `-enableCodeCoverage NO` 避免本机 Xcode profile 收集停滞。
+- 性能修复后完整引擎回归：核心 839 tests / 113 suites；公式适配器 1 test，通过。
+- 性能修复后应用构建和完整 mdnoteTests（676 tests / 116 suites）通过；合并候选的
+  4 次 Light/Dark 窗口基线已通过。应用测试使用 `-enableCodeCoverage NO` 避免本机 Xcode
+  profile 收集停滞。升级集成 fixture 在重开前显式刷新本机缓存，消除防抖写入竞态。
 - 环境：Xcode 27.0、macOS 26.7。最低部署版本未改变，尚未实机验收 macOS 14.1。
-- 长文冷加载后台完成仍慢于旧版，性能门槛未通过；五分钟内存观察未见持续增长。
+- 长文后台性能专项通过：标准样本两轮 49.889 / 49.975 s，干净旧版复核 56.750 s；
+  两轮通过显式 60 s 门槛。首屏和输入指标接近旧版。早期候选五分钟观察未见持续增长，
+  本轮没有重跑五分钟观察，完整手工矩阵仍待验收。
 - 完整应用 UI suite 的跨容器 fixture 目录读取停滞；中文 IME、触控板边缘与其余人工矩阵仍待验收。
 - 本分支是未发布同步候选，不创建正式 tag、不推送远程。上述门槛通过后再按版本策略发布。

@@ -916,9 +916,19 @@ extension NativeTextViewCoordinator {
             documentText = textView.string
             parsed = parsedDocument(for: documentText)
         }
-        guard !parsed.tableParagraphRanges.isEmpty else { return [] }
-
         let nsText = documentText as NSString
+        var tableParagraphRanges = parsed.tableParagraphRanges
+        if let session = progressiveStyleSession,
+           session.expectedParseGeneration == parseGeneration {
+            // 宽度事务不能抢先渲染尚未加载的全文表格。只重绘已处理的前缀；
+            // 后续分块会直接读取最新宽度，避免冷加载先做一次全文表格和布局。
+            let completedEnd = session.nextIndex > 0
+                ? NSMaxRange(session.ranges[session.nextIndex - 1])
+                : 0
+            let styledEnd = max(progressiveInitialRange(in: nsText).length, completedEnd)
+            tableParagraphRanges = tableParagraphRanges.filter { $0.location < styledEnd }
+        }
+        guard !tableParagraphRanges.isEmpty else { return [] }
         activeTokenIndices = activeTokenIndices(
             parsed: parsed,
             selection: textView.selectedRange(),
@@ -927,7 +937,7 @@ extension NativeTextViewCoordinator {
         )
         return restyleTextView(
             textView,
-            paragraphCandidates: parsed.tableParagraphRanges,
+            paragraphCandidates: tableParagraphRanges,
             tokens: parsed.tokens,
             classified: parsed.classified,
             blocks: parsed.blocks,

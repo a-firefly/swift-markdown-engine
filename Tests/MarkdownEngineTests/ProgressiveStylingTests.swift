@@ -103,6 +103,59 @@ struct ProgressiveStylingTests {
         #expect(recorder.count == 0)
     }
 
+    @Test("渐进加载时宽度更新只重绘已加载表格，尾部随后按新宽度完成", arguments: [0, 4])
+    func widthChangeKeepsUnstyledTailDeferred(completedChunks: Int) async throws {
+        _ = NSApplication.shared
+        let source = "开头正文\n\n" + wideTable + "\n\n"
+            + String(repeating: "尚未加载的中文正文段落。\n", count: 1_000)
+            + "\n" + wideTable + "\n\n"
+            + String(repeating: "尚未加载的中文正文段落。\n", count: 2_000)
+            + "\n" + wideTable
+        let stack = HeightBehaviorStack(viewport: NSSize(width: 900, height: 650))
+        let (_, coordinator) = makeEditor(text: source, documentID: "progressive-width")
+        let textView = stack.textView
+        coordinator.textView = textView
+        let bridge = LayoutBridge(try #require(textView.textLayoutManager))
+        coordinator.layoutBridge = bridge
+        textView.layoutBridge = bridge
+        textView.string = source
+        textView.setSelectedRange(NSRange(location: 0, length: 0))
+        textView.delegate = coordinator
+        #expect(coordinator.rebuildTextStorageAndStyle(
+            textView, from: source, performanceDocumentID: "progressive-width"
+        ))
+        defer { coordinator.cancelProgressiveStyling() }
+        try #require(coordinator.cachedParsedDocument?.tableParagraphRanges.count == 3)
+        for _ in 0..<300 where (coordinator.progressiveStyleSession?.nextIndex ?? Int.max) < completedChunks {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(coordinator.progressiveStyleSession != nil)
+        let head = (source as NSString).range(of: wideTable)
+        let tail = (source as NSString).range(of: wideTable, options: .backwards)
+        let storage = try #require(textView.textStorage)
+        func imageCount(in range: NSRange) -> Int {
+            var count = 0
+            storage.enumerateAttribute(.latexImage, in: range, options: []) { value, _, _ in
+                if value != nil { count += 1 }
+            }
+            return count
+        }
+        #expect(imageCount(in: tail) == 0)
+        // 走真实宽度事务，不能把尚未样式化的尾部提前转成图片。
+        textView.setFrameSize(NSSize(width: 600, height: textView.frame.height))
+        #expect(textView.pendingTableWidthChangeUpdate)
+        textView.flushPendingTableWidthChangeUpdate()
+        #expect(imageCount(in: head) == 1)
+        #expect(imageCount(in: tail) == 0)
+        #expect(coordinator.progressiveStyleSession != nil)
+        for _ in 0..<300 where coordinator.progressiveStyleSession != nil {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(coordinator.progressiveStyleSession == nil)
+        #expect(imageCount(in: tail) == 1)
+        #expect(textView.string == source)
+    }
+
     @Test("文档切换会取消旧文档的分段任务")
     func documentSwitchCancelsPendingWork() {
         let longSource = String(

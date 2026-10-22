@@ -338,12 +338,16 @@ extension NativeTextView {
                 .restyleTablesForWidthChange(in: self)
             if let scrollView = enclosingScrollView {
                 pendingFullLayoutMeasure = true
-                recalcOverscroll(
-                    for: scrollView,
-                    targetWidth: frame.width,
-                    debugTag: "tableWidthChange"
-                )
-                layoutAlreadySettled = true
+                // 渐进加载完成时统一测量全文高度。此处提前全文布局会让尚未
+                // 样式化的尾部也排版一次，随后又被分块属性更新全部作废。
+                if (delegate as? NativeTextViewCoordinator)?.progressiveStyleSession == nil {
+                    recalcOverscroll(
+                        for: scrollView,
+                        targetWidth: frame.width,
+                        debugTag: "tableWidthChange"
+                    )
+                    layoutAlreadySettled = true
+                }
             }
         }
         updateWideTableOverlays(
