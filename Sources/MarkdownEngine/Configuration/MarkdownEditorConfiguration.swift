@@ -298,6 +298,8 @@ public struct CodeBlockStyle: Sendable {
     public var paragraphSpacing: CGFloat
     /// Left/right indent (in points) so code blocks don't run into the gutter.
     public var horizontalIndent: CGFloat
+    /// 代码块外轮廓圆角。
+    public var cornerRadius: CGFloat
 
     public init(
         fontSizeScale: CGFloat = 0.85,
@@ -306,7 +308,8 @@ public struct CodeBlockStyle: Sendable {
         foregroundColor: NSColor? = nil,
         backgroundColor: NSColor? = nil,
         paragraphSpacing: CGFloat = 2.0,
-        horizontalIndent: CGFloat = 12.0
+        horizontalIndent: CGFloat = 12.0,
+        cornerRadius: CGFloat = 0
     ) {
         self.fontSizeScale = fontSizeScale
         self.fontSize = fontSize
@@ -315,6 +318,7 @@ public struct CodeBlockStyle: Sendable {
         self.backgroundColor = backgroundColor
         self.paragraphSpacing = paragraphSpacing
         self.horizontalIndent = horizontalIndent
+        self.cornerRadius = max(0, cornerRadius)
     }
 
     public static let `default` = CodeBlockStyle()
@@ -335,17 +339,25 @@ public struct InlineCodeStyle: Sendable {
     /// Optional inline-code background. nil uses the syntax highlighter's
     /// code background.
     public var backgroundColor: NSColor?
+    /// 两端各自保留的显示留白，不写入原文。
+    public var horizontalPadding: CGFloat
+    /// 行内代码背景圆角，0 保留系统矩形背景。
+    public var cornerRadius: CGFloat
 
     public init(
         fontSizeScale: CGFloat = 0.85,
         fontSize: CGFloat? = nil,
         foregroundColor: NSColor? = nil,
-        backgroundColor: NSColor? = nil
+        backgroundColor: NSColor? = nil,
+        horizontalPadding: CGFloat = 0,
+        cornerRadius: CGFloat = 0
     ) {
         self.fontSizeScale = fontSizeScale
         self.fontSize = fontSize
         self.foregroundColor = foregroundColor
         self.backgroundColor = backgroundColor
+        self.horizontalPadding = max(0, horizontalPadding)
+        self.cornerRadius = max(0, cornerRadius)
     }
 
     public static let `default` = InlineCodeStyle()

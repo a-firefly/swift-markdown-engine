@@ -131,6 +131,131 @@ struct BlockBackgroundFillTests {
         #expect(fill.width > 0)
     }
 
+    @Test("行内圆角背景按实际折行生成，且不会扩展到整段正文")
+    func inlineCodeRoundedFills() throws {
+        let tv = makeTextView("prefix " + Self.wrapping + " suffix", width: 160)
+        let span = NSRange(location: 7, length: (Self.wrapping as NSString).length)
+        tv.textStorage?.addAttribute(.inlineCodeBackground, value: NSColor.systemGray, range: span)
+        let tlm = try #require(tv.textLayoutManager)
+        let tcm = try #require(tlm.textContentManager)
+        let delegate = MarkdownLayoutManagerDelegate()
+        tlm.delegate = delegate
+        tlm.invalidateLayout(for: tlm.documentRange)
+        tlm.ensureLayout(for: tlm.documentRange)
+        var rects: [CGRect] = []
+        tlm.enumerateTextLayoutFragments(from: tcm.documentRange.location, options: [.ensuresLayout]) { fragment in
+            if let fragment = fragment as? MarkdownTextLayoutFragment {
+                rects += fragment.inlineCodeBackgroundFills(at: fragment.layoutFragmentFrame.origin).map(\.rect)
+                #expect(fragment.blockBackgroundFills(at: .zero).isEmpty)
+            }
+            return true
+        }
+        #expect(rects.count >= 3)
+        let first = try #require(rects.first)
+        #expect(first.minX > 0)
+        for rect in rects {
+            #expect(rect.width > 0 && rect.width <= 160)
+            #expect(rect.height > 10 && rect.height < 30)
+            #expect(rect.minY >= 0)
+        }
+        for (upper, lower) in zip(rects, rects.dropFirst()) {
+            #expect(lower.minY > upper.minY)
+        }
+    }
+
+    @Test("居中行高下行内代码背景跟随文字基线", arguments: ["`--name redis`：后台运行", "- `--name redis`：后台运行", "- `one two three four five six seven eight nine ten`：后台运行"])
+    func inlineCodeBackgroundFollowsBaseline(source: String) throws {
+        let tv = makeTextView(source, width: 160, fontSize: 15)
+        var config = MdnoteStyleSheet.default.editorConfiguration()
+        config.inlineCode.horizontalPadding = 4
+        config.inlineCode.cornerRadius = 4
+        tv.configuration = config
+        let (font, style) = TextStylingService.makeBaseFontAndStyle(
+            fontName: NSFont.systemFont(ofSize: 15).fontName,
+            fontSize: 15, layoutBridge: tv.layoutBridge, configuration: config
+        )
+        tv.baseFont = font
+        let tlm = try #require(tv.textLayoutManager)
+        let delegate = MarkdownLayoutManagerDelegate()
+        tlm.delegate = delegate
+        TextStylingService.restyle(
+            textView: tv, layoutBridge: tv.layoutBridge,
+            paragraphCandidates: [NSRange(location: 0, length: (source as NSString).length)],
+            baseFont: font, paragraphStyle: style, caretLocation: -1,
+            activeTokenIndices: [], wikiLinkIDProvider: { _ in nil }, configuration: config
+        )
+        let storage = try #require(tv.textStorage)
+        let contentIndex = (source as NSString).range(of: "`").location + 1
+        let codeFont = try #require(storage.attribute(.font, at: contentIndex, effectiveRange: nil) as? NSFont)
+        let offset = try #require(storage.attribute(.baselineOffset, at: contentIndex, effectiveRange: nil) as? NSNumber)
+        #expect(offset.doubleValue > 0)
+        tlm.invalidateLayout(for: tlm.documentRange)
+        tlm.ensureLayout(for: tlm.documentRange)
+        var checkedLines = 0
+        tlm.enumerateTextLayoutFragments(from: tlm.documentRange.location, options: [.ensuresLayout]) { fragment in
+            guard let fragment = fragment as? MarkdownTextLayoutFragment else { return true }
+            let origin = fragment.layoutFragmentFrame.origin
+            let fills = fragment.inlineCodeBackgroundFills(at: origin)
+            // 样本从首行开始；正文后缀可以独立折行，不应要求它拥有代码背景。
+            let lines = fragment.textLineFragments.filter { $0.characterRange.length > 0 }.prefix(fills.count)
+            for (fill, line) in zip(fills, lines) {
+                let baseline = origin.y + line.typographicBounds.minY + line.locationForCharacter(at: line.characterRange.location).y
+                let glyphTop = baseline - codeFont.ascender - CGFloat(offset.doubleValue)
+                #expect(abs(fill.rect.minY - glyphTop) < 0.1,
+                        "背景顶边 \(fill.rect.minY) 应与文字顶边 \(glyphTop) 对齐")
+                checkedLines += 1
+            }
+            return true
+        }
+        #expect(checkedLines > 0)
+    }
+
+    @Test("选中的行内代码保留系统选区底色", arguments: [5, 10], [false, true])
+    func selectedInlineCodePreservesSelectionColor(selectedLength: Int, precedingParagraph: Bool) throws {
+        let prefix = precedingParagraph ? "正文\n" : ""
+        let codeStart = (prefix as NSString).length
+        let tv = makeTextView(prefix + "abcdefghij", width: 400)
+        var config = tv.configuration
+        config.inlineCode.cornerRadius = 4
+        tv.configuration = config
+        tv.textStorage?.addAttribute(.inlineCodeBackground, value: NSColor.white,
+                                     range: NSRange(location: codeStart, length: 10))
+        let tlm = try #require(tv.textLayoutManager)
+        let delegate = MarkdownLayoutManagerDelegate()
+        tlm.delegate = delegate
+        tv.setSelectedRange(NSRange(location: codeStart, length: selectedLength))
+        tlm.invalidateLayout(for: tlm.documentRange)
+        tlm.ensureLayout(for: tlm.documentRange)
+        let context = try #require(CGContext(data: nil, width: 400, height: 400,
+            bitsPerComponent: 8, bytesPerRow: 1600,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue))
+        // 模拟系统已绘制的浅蓝选区，再执行真实的行内背景绘制。
+        context.setFillColor(CGColor(red: 0.2, green: 0.6, blue: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 400, height: 400))
+        var checked = false
+        tlm.enumerateTextLayoutFragments(from: tlm.documentRange.location, options: [.ensuresLayout]) { fragment in
+            guard let fragment = fragment as? MarkdownTextLayoutFragment,
+                  let fill = fragment.inlineCodeBackgroundFills(at: fragment.layoutFragmentFrame.origin).first,
+                  let data = context.data?.assumingMemoryBound(to: UInt8.self) else { return true }
+            fragment.drawInlineCodeBackgrounds(at: fragment.layoutFragmentFrame.origin, in: context)
+            let y = 399 - Int(fill.rect.midY)
+            let selectedX = Int(fill.rect.minX + fill.rect.width * 0.25)
+            let selectedRed = data[y * 1600 + selectedX * 4]
+            #expect(selectedRed < 100, "选中区域应保留浅蓝底，不能被白色代码背景覆盖")
+            let trailingX = Int(fill.rect.minX + fill.rect.width * 0.75)
+            let trailingRed = data[y * 1600 + trailingX * 4]
+            if selectedLength == 5 {
+                #expect(trailingRed > 240, "未选中部分应保留原代码背景")
+            } else {
+                #expect(trailingRed < 100)
+            }
+            checked = true
+            return false
+        }
+        #expect(checked)
+    }
+
     @Test("no attribute, no fill")
     func plainTextDoesNotFill() {
         let tv = makeTextView("plain text", width: 400)

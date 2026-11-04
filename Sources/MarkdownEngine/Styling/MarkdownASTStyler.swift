@@ -1058,6 +1058,7 @@ enum MarkdownASTStyler {
 
     private static func styleCodeBlock(_ node: CodeBlockNode, ctx: Ctx, into attrs: inout [StyledRange]) {
         attrs.append((node.presentationRange, [
+            .codeBlockSourceRange: NSValue(range: node.presentationRange),
             .font: ctx.codeFont,
             .foregroundColor: ctx.codeForeground,
             .backgroundColor: ctx.codeBackground,
@@ -1140,6 +1141,10 @@ enum MarkdownASTStyler {
                     .font: ctx.inlineCodeFont,
                     .backgroundColor: ctx.inlineCodeBackground,
                 ]
+                if ctx.config.inlineCode.cornerRadius > 0 {
+                    contentAttributes.removeValue(forKey: .backgroundColor)
+                    attrs.append((range, [.inlineCodeBackground: ctx.inlineCodeBackground]))
+                }
                 if let foregroundColor = ctx.inlineCodeForeground {
                     contentAttributes[.foregroundColor] = foregroundColor
                 }
@@ -1153,7 +1158,23 @@ enum MarkdownASTStyler {
                     ? [.foregroundColor: ctx.theme.mutedText, .font: ctx.inlineCodeFont]
                     : [.foregroundColor: inactiveMarkerColor,
                        .font: ctx.inlineMarkerFont]
-                for marker in markers(of: range, content: contentRange) { attrs.append((marker, markerAttrs)) }
+                for marker in markers(of: range, content: contentRange) {
+                    var paddedMarkerAttrs = markerAttrs
+                    let padding = ctx.config.inlineCode.horizontalPadding
+                    if padding > 0, marker.length > 0 {
+                        let markerFont = ctx.inlineCodeFont
+                        paddedMarkerAttrs[.font] = markerFont
+                        let width = ctx.ns.substring(with: marker).size(withAttributes: [.font: markerFont]).width
+                        // 隐藏态将整段反引号的宽度替换为留白；编辑态保留反引号宽度。
+                        paddedMarkerAttrs[.kern] = ctx.isActive(range)
+                            ? padding / CGFloat(marker.length)
+                            : (padding - width) / CGFloat(marker.length)
+                        if ctx.config.inlineCode.cornerRadius == 0 {
+                            paddedMarkerAttrs[.backgroundColor] = ctx.inlineCodeBackground
+                        }
+                    }
+                    attrs.append((marker, paddedMarkerAttrs))
+                }
 
             case .link(let range, let textRange, let url, let markers, let children):
                 styleLink(range: range, textRange: textRange, url: url, markers: markers, children: children, font: font, ctx: ctx, into: &attrs)

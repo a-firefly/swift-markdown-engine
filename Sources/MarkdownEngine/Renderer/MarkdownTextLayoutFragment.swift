@@ -14,6 +14,8 @@ import CoreText
 // MARK: - Custom attribute keys for rendering overlays
 
 extension NSAttributedString.Key {
+    static let inlineCodeBackground = NSAttributedString.Key("InlineCodeBackground")
+    static let codeBlockSourceRange = NSAttributedString.Key("CodeBlockSourceRange")
     static let latexImage = NSAttributedString.Key("LatexRenderedImage")
     static let latexBounds = NSAttributedString.Key("LatexImageBounds")
     static let latexIsBlock = NSAttributedString.Key("LatexIsBlock")
@@ -156,11 +158,18 @@ final class MarkdownTextLayoutFragment: NSTextLayoutFragment {
     // MARK: - Drawing
 
     override func draw(at point: CGPoint, in context: CGContext) {
+        context.saveGState()
+        defer { context.restoreGState() }
+        if let clip = codeBlockClipPath(at: point) {
+            context.addPath(clip)
+            context.clip()
+        }
         // 1. Code-block backgrounds (behind text)
         drawCodeBlockBackground(at: point, in: context)
 
         // 1b. Line-box fills (`==highlight==` and friends), behind text
         drawBlockBackgrounds(at: point, in: context)
+        drawInlineCodeBackgrounds(at: point, in: context)
 
         // 2. LaTeX images (behind text — hidden markers are invisible anyway)
         drawLatexImages(at: point, in: context)
@@ -294,6 +303,35 @@ final class MarkdownTextLayoutFragment: NSTextLayoutFragment {
             }
         }
         return found
+    }
+
+    /// 每段只裁剪整个代码块的首尾，避免多段代码出现逐行圆角。
+    private func codeBlockClipPath(at point: CGPoint) -> CGPath? {
+        guard let ts = textStorage, let range = fragmentNSRange, range.length > 0,
+              let view = textLayoutManager?.textContainer?.textView as? NativeTextView else { return nil }
+        // 从当前属性跨度读取边界；前文编辑后属性值中的旧偏移不再可靠。
+        var sourceRange = NSRange()
+        guard ts.attribute(.codeBlockSourceRange, at: range.location, longestEffectiveRange: &sourceRange, in: NSRange(location: 0, length: ts.length)) != nil else { return nil }
+        let radius = view.configuration.codeBlock.cornerRadius
+        guard radius > 0 else { return nil }
+        var height = layoutFragmentFrame.height
+        if let last = textLineFragments.last, textLineFragments.count > 1, last.characterRange.length == 0 {
+            height -= last.typographicBounds.height
+        }
+        var rect = CodeBlockGeometry.backgroundRect(
+            leftEdge: point.x - layoutFragmentFrame.origin.x,
+            minY: point.y,
+            maxY: point.y + height,
+            containerWidth: textLayoutManager?.textContainer?.size.width ?? layoutFragmentFrame.width
+        )
+        if range.location > sourceRange.location {
+            rect.origin.y -= radius
+            rect.size.height += radius
+        }
+        if NSMaxRange(range) < NSMaxRange(sourceRange) {
+            rect.size.height += radius
+        }
+        return CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
     }
 
     private func drawCodeBlockBackground(at point: CGPoint, in context: CGContext) {
@@ -451,6 +489,94 @@ final class MarkdownTextLayoutFragment: NSTextLayoutFragment {
             fill.color.setFill()
             NSBezierPath(rect: fill.rect).fill()
         }
+    }
+
+    /// 按可视行绘制完整行内代码背景，覆盖反引号所占的显示留白。
+    func inlineCodeBackgroundFills(at point: CGPoint) -> [(rect: CGRect, color: NSColor)] {
+        guard let ts = textStorage, let range = fragmentNSRange, range.length > 0 else { return [] }
+        var fills: [(rect: CGRect, color: NSColor)] = []
+        ts.enumerateAttribute(.inlineCodeBackground, in: range) { value, span, _ in
+            guard let color = value as? NSColor else { return }
+            let local = NSRange(location: span.location - range.location, length: span.length)
+            var font = NSFont.monospacedSystemFont(ofSize: 14, weight: .regular)
+            var largestFont: NSFont?
+            ts.enumerateAttribute(.font, in: span) { value, _, _ in
+                if let candidate = value as? NSFont,
+                   candidate.pointSize > (largestFont?.pointSize ?? 0) {
+                    largestFont = candidate
+                }
+            }
+            if let largestFont { font = largestFont }
+            let height = ceil(font.ascender - font.descender)
+            for line in textLineFragments {
+                let hit = NSIntersectionRange(line.characterRange, local)
+                guard hit.length > 0 else { continue }
+                let start = line.locationForCharacter(at: hit.location)
+                let end = NSMaxRange(hit) >= NSMaxRange(line.characterRange)
+                    ? line.typographicBounds.width
+                    : line.locationForCharacter(at: NSMaxRange(hit)).x
+                let bounds = line.typographicBounds
+                // 正值 baselineOffset 会把文字向上移动，背景必须使用相同补偿。
+                let documentIndex = range.location + hit.location
+                let baselineOffset = (ts.attribute(.baselineOffset, at: documentIndex,
+                                                   effectiveRange: nil) as? NSNumber)?.doubleValue ?? 0
+                let rect = CGRect(x: point.x + bounds.minX + start.x,
+                                  y: point.y + bounds.minY + start.y - font.ascender - CGFloat(baselineOffset),
+                                  width: max(0, end - start.x), height: height)
+                if !rect.isEmpty { fills.append((rect, color)) }
+            }
+        }
+        return fills
+    }
+
+    func drawInlineCodeBackgrounds(at point: CGPoint, in context: CGContext) {
+        let radius = (textLayoutManager?.textContainer?.textView as? NativeTextView)?
+            .configuration.inlineCode.cornerRadius ?? 0
+        context.saveGState()
+        defer { context.restoreGState() }
+        let fills = inlineCodeBackgroundFills(at: point)
+        guard !fills.isEmpty else { return }
+        let selections = inlineCodeSelectionRects(at: point)
+        for fill in fills {
+            context.saveGState()
+            context.addPath(CGPath(roundedRect: fill.rect, cornerWidth: radius,
+                                   cornerHeight: radius, transform: nil))
+            context.clip()
+            // 系统选区先于片段背景绘制；逐个扣除选区，保留底层选中色。
+            for selection in selections {
+                let intersection = selection.intersection(fill.rect)
+                guard !intersection.isNull, !intersection.isEmpty else { continue }
+                context.addRect(fill.rect)
+                context.addRect(intersection)
+                context.clip(using: .evenOdd)
+            }
+            context.setFillColor(fill.color.cgColor)
+            context.fill(fill.rect)
+            context.restoreGState()
+        }
+    }
+
+    private func inlineCodeSelectionRects(at point: CGPoint) -> [CGRect] {
+        guard let manager = textLayoutManager else { return [] }
+        let dx = point.x - layoutFragmentFrame.minX
+        let dy = point.y - layoutFragmentFrame.minY
+        let fragmentRange = rangeInElement
+        var rects: [CGRect] = []
+        for selection in manager.textSelections {
+            for range in selection.textRanges {
+                let start = range.location.compare(fragmentRange.location) == .orderedAscending
+                    ? fragmentRange.location : range.location
+                let end = range.endLocation.compare(fragmentRange.endLocation) == .orderedDescending
+                    ? fragmentRange.endLocation : range.endLocation
+                guard start.compare(end) == .orderedAscending,
+                      let intersection = NSTextRange(location: start, end: end) else { continue }
+                manager.enumerateTextSegments(in: intersection, type: .selection, options: []) { _, frame, _, _ in
+                    rects.append(frame.offsetBy(dx: dx, dy: dy))
+                    return true
+                }
+            }
+        }
+        return rects
     }
 
     // MARK: - LaTeX / Block Image Helpers

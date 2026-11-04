@@ -179,6 +179,53 @@ struct MdnoteCodeBlockTests {
         #expect(background == highlighter.background)
     }
 
+    @Test("行内代码留白支持多反引号且保留原始文本")
+    func inlineCodePadding() throws {
+        let source = "before ``a`b`` after"
+        var configuration = styleSheet.editorConfiguration()
+        configuration.inlineCode.horizontalPadding = 8
+        for caret in [-1, 10] {
+            let presentation = MarkdownPresentationResolver.resolve(
+                text: source, fontName: fontName, fontSize: 15,
+                caretLocation: caret, wikiLinkIDProvider: { _ in nil },
+                scopedRanges: nil, precomputedBlocks: nil, configuration: configuration
+            )
+            for location in [7, 12] {
+                let font: NSFont = try #require(effectiveAttribute(.font, at: location, in: presentation))
+                let kern: CGFloat = try #require(effectiveAttribute(.kern, at: location, in: presentation))
+                let color: NSColor = try #require(effectiveAttribute(.backgroundColor, at: location, in: presentation))
+                let markerWidth = ("``" as NSString).size(withAttributes: [.font: font]).width
+                let expectedWidth = caret == -1 ? 8 : markerWidth + 8
+                #expect(abs(markerWidth + kern * 2 - expectedWidth) < 0.01)
+                #expect(color == styleSheet.theme.inlineCodeBackground)
+            }
+        }
+        #expect(MarkdownHTMLRenderer.html(from: source) == "<p>before <code>a`b</code> after</p>")
+    }
+
+    @Test("圆角行内代码共用代码块配色且禁用系统矩形底色")
+    func roundedInlineCodePresentation() throws {
+        let source = "before `code` after"
+        var configuration = styleSheet.editorConfiguration()
+        configuration.codeBlock.backgroundColor = .systemGray
+        configuration.inlineCode.backgroundColor = nil
+        configuration.inlineCode.cornerRadius = 4
+        configuration.inlineCode.horizontalPadding = 4
+        let presentation = MarkdownPresentationResolver.resolve(
+            text: source, fontName: fontName, fontSize: 15,
+            caretLocation: -1, wikiLinkIDProvider: { _ in nil },
+            scopedRanges: nil, precomputedBlocks: nil, configuration: configuration
+        )
+        for index in 7...12 {
+            let color: NSColor? = effectiveAttribute(.inlineCodeBackground, at: index, in: presentation)
+            let rectangle: NSColor? = effectiveAttribute(.backgroundColor, at: index, in: presentation)
+            #expect(color == .systemGray)
+            #expect(rectangle == nil)
+        }
+        let outside: NSColor? = effectiveAttribute(.inlineCodeBackground, at: 6, in: presentation)
+        #expect(outside == nil)
+    }
+
     private func codeBlock(in source: String) -> CodeBlockNode? {
         DocumentAST.parse(source).compactMap { block -> CodeBlockNode? in
             guard case .codeBlock(let node) = block else { return nil }
