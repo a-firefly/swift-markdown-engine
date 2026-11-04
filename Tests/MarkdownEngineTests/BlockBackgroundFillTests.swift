@@ -256,6 +256,63 @@ struct BlockBackgroundFillTests {
         #expect(checked)
     }
 
+    @Test("折行代码选区下方保留代码背景", arguments: [false, true], [false, true])
+    func wrappedCodeSelectionKeepsBackground(precedingParagraph: Bool, drawLocally: Bool) throws {
+        let prefix = precedingParagraph ? "正文\n" : ""
+        let source = prefix + "```\ndocker run -d --name redis -e ALLOW_EMPTY_PASSWORD=yes -p 6379:6379 bitnami/redis:latest\n```"
+        let tv = makeTextView(source, width: 400, fontSize: 15)
+        var config = MdnoteStyleSheet.default.editorConfiguration()
+        config.codeBlock.backgroundColor = NSColor(calibratedWhite: 0.8, alpha: 1)
+        config.codeBlock.cornerRadius = 10
+        tv.configuration = config
+        let (font, style) = TextStylingService.makeBaseFontAndStyle(
+            fontName: NSFont.systemFont(ofSize: 15).fontName,
+            fontSize: 15, layoutBridge: tv.layoutBridge, configuration: config
+        )
+        tv.baseFont = font
+        let manager = try #require(tv.textLayoutManager)
+        let delegate = MarkdownLayoutManagerDelegate()
+        manager.delegate = delegate
+        TextStylingService.restyle(
+            textView: tv, layoutBridge: tv.layoutBridge,
+            paragraphCandidates: [NSRange(location: 0, length: (source as NSString).length)],
+            baseFont: font, paragraphStyle: style, caretLocation: -1,
+            activeTokenIndices: [], wikiLinkIDProvider: { _ in nil }, configuration: config
+        )
+        let selected = (source as NSString).range(of: "redis -e")
+        tv.setSelectedRange(selected)
+        manager.ensureLayout(for: manager.documentRange)
+        let content = try #require(manager.textContentManager)
+        let start = try #require(content.location(content.documentRange.location, offsetBy: selected.location))
+        let end = try #require(content.location(start, offsetBy: selected.length))
+        let range = try #require(NSTextRange(location: start, end: end))
+        var selectionRect: CGRect?
+        manager.enumerateTextSegments(in: range, type: .selection, options: []) { _, rect, _, _ in
+            selectionRect = rect
+            return false
+        }
+        let rect = try #require(selectionRect)
+        let fragment = try #require(manager.textLayoutFragment(for: start))
+        #expect(fragment.textLineFragments.count >= 2, "样本必须在同一段落中折行")
+        let context = try #require(CGContext(data: nil, width: 400, height: 400,
+            bitsPerComponent: 8, bytesPerRow: 1600,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 400, height: 400))
+        let origin = fragment.layoutFragmentFrame.origin
+        let drawPoint = drawLocally ? CGPoint.zero : origin
+        fragment.draw(at: drawPoint, in: context)
+        let data = try #require(context.data?.assumingMemoryBound(to: UInt8.self))
+        // 选区下方下一视觉行的底部没有文字，应仍是灰色代码背景。
+        let sampleY = fragment.layoutFragmentFrame.maxY - 2
+        #expect(sampleY > rect.maxY)
+        let y = Int(sampleY + drawPoint.y - origin.y)
+        let x = Int(rect.midX + drawPoint.x - origin.x)
+        let red = data[(399 - y) * 1600 + x * 4]
+        #expect(red < 230, "选区下方不能露出白色底块，实际红色通道值：\(red)")
+    }
+
     @Test("no attribute, no fill")
     func plainTextDoesNotFill() {
         let tv = makeTextView("plain text", width: 400)
