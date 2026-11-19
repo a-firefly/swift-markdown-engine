@@ -597,6 +597,9 @@ extension NativeTextViewCoordinator {
 
         PerfTrace.measure("restyle") { restyleTextView(tv, paragraphCandidates: effectiveParagraphCandidates, tokens: tokens, classified: parsed.classified, blocks: parsed.blocks) }
         PerfTrace.measure("codeSel") { updateCodeBlockSelection(textView: tv, parsed: parsed) }
+        if configuration.services.fencedCode != nil {
+            scheduleImageViewportUpdate(in: tv)
+        }
         if wtActive {
             previousActiveTokenIndices = activeTokenIndices
             PerfTrace.end()
@@ -748,6 +751,9 @@ extension NativeTextViewCoordinator {
 
         let shouldSkipSelectionRestyle = pendingEditedRange != nil
         let tokensChanged = activeTokenIndices != prevActive
+        if tokensChanged, configuration.services.fencedCode != nil {
+            scheduleImageViewportUpdate(in: tv)
+        }
         // Caret crossings in/out of `- [ ]` syntax need a restyle too: task
         // checkboxes aren't tracked as tokens, so `tokensChanged` won't
         // notice them, but the styler suppresses the checkbox glyph while

@@ -43,6 +43,11 @@ extension NativeTextViewCoordinator {
         let prefetchRange = explicitRange
             ?? imagePrefetchRange(in: textView, documentLength: nsText.length)
         let parsed = parsedDocument(for: text)
+        if configuration.services.fencedCode != nil {
+            MainActor.assumeIsolated {
+                refreshFencedCodeRequests(in: textView, parsed: parsed, text: nsText, viewport: prefetchRange)
+            }
+        }
         let candidates = imageRequests(
             in: parsed,
             text: nsText,
@@ -78,6 +83,8 @@ extension NativeTextViewCoordinator {
     func cancelActiveImageRequests() {
         imageViewportUpdateWorkItem?.cancel()
         imageViewportUpdateWorkItem = nil
+        fencedCodeTasks.values.forEach { $0.cancel() }
+        fencedCodeTasks.removeAll()
         guard !activeImageRequests.isEmpty else { return }
         let provider = configuration.services.images
         activeImageRequests.values.forEach(provider.cancel(_:))

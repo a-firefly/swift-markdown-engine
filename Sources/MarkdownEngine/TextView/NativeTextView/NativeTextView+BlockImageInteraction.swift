@@ -15,6 +15,15 @@ extension NativeTextView {
         guard let storage = textStorage, storage.length > 0 else { return nil }
         let candidates = [index, index - 1]
         for candidate in candidates where candidate >= 0 && candidate < storage.length {
+            var range = NSRange()
+            if storage.attribute(
+                .renderedFencedCode, at: candidate, longestEffectiveRange: &range,
+                in: NSRange(location: 0, length: storage.length)
+            ) != nil {
+                return range
+            }
+        }
+        for candidate in candidates where candidate >= 0 && candidate < storage.length {
             guard storage.attribute(
                 .latexIsBlock,
                 at: candidate,
@@ -72,6 +81,7 @@ extension NativeTextView {
             selectedBlockImageRange = sourceRange
             setSelectedRange(sourceRange)
         } else {
+            if enterRenderedFencedCode(sourceRange) { return true }
             selectedBlockImageRange = nil
             suppressImageContentAutoSelectionOnce = true
             let editLocation: Int
@@ -86,6 +96,17 @@ extension NativeTextView {
             }
             setSelectedRange(NSRange(location: editLocation, length: 0))
         }
+        return true
+    }
+
+    private func enterRenderedFencedCode(_ range: NSRange) -> Bool {
+        guard textStorage?.attribute(.renderedFencedCode, at: range.location, effectiveRange: nil) != nil,
+              let coordinator = delegate as? NativeTextViewCoordinator,
+              let token = coordinator.parsedDocument(for: string).codeBlockTokensWithIndices.first(
+                  where: { $0.token.range == range }
+              )?.token else { return false }
+        selectedBlockImageRange = nil
+        setSelectedRange(NSRange(location: token.contentRange.location, length: 0))
         return true
     }
 
@@ -117,6 +138,8 @@ extension NativeTextView {
     /// block. Returns `false` when normal AppKit behavior should continue.
     func handleBlockImageCommand(_ commandSelector: Selector) -> Bool {
         if commandSelector == #selector(NSResponder.insertNewline(_:)) {
+            if let selected = selectedBlockImageRange, selected == selectedRange(),
+               enterRenderedFencedCode(selected) { return true }
             return insertParagraphAdjacentToBlockImageIfNeeded()
         }
         if commandSelector == #selector(NSResponder.deleteBackward(_:))

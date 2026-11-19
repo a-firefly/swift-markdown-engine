@@ -12,7 +12,7 @@
 
 import AppKit
 
-private struct ProgressiveViewportAnchor {
+struct ProgressiveViewportAnchor {
     let textRange: NSTextRange
     let offsetFromFragmentTop: CGFloat
     let scrollOrigin: NSPoint
@@ -486,7 +486,7 @@ extension NativeTextViewCoordinator {
 
     /// 渐进样式会改变已布局表格的高度。记录当前视口顶部所在的文本片段，
     /// 让后续布局以内容而不是绝对滚动坐标为锚点。
-    private func captureProgressiveViewportAnchor(
+    func captureProgressiveViewportAnchor(
         in textView: NSTextView
     ) -> ProgressiveViewportAnchor? {
         guard let nativeTextView = textView as? NativeTextView,
@@ -539,7 +539,7 @@ extension NativeTextViewCoordinator {
         )
     }
 
-    private func restoreProgressiveViewportAnchor(
+    func restoreProgressiveViewportAnchor(
         _ anchor: ProgressiveViewportAnchor,
         in textView: NSTextView
     ) {
@@ -804,7 +804,7 @@ extension NativeTextViewCoordinator {
             classified: MarkdownStyler.ClassifiedStyleTokens(
                 inlineLatex: inlineLatexIdx, blockLatex: blockLatexIdx,
                 imageEmbed: imageEmbedIdx, imageLink: imageLinkIdx,
-                table: tableIdx, code: codeTokens),
+                table: tableIdx, fencedCode: codeBlockTokensWithIndices, code: codeTokens),
             version: parsedDocumentVersion
         )
         cachedParsedText = text
@@ -838,7 +838,7 @@ extension NativeTextViewCoordinator {
                 guard parsed.tokens.indices.contains(index) else { return true }
                 let token = parsed.tokens[index]
                 return token.range != selectedImage
-                    || (token.kind != .imageEmbed && token.kind != .imageLink)
+                    || (token.kind != .imageEmbed && token.kind != .imageLink && token.kind != .codeBlock)
             })
         }
         activeTokenMemo = (parsed.version, selection, suppressed, result)
@@ -939,6 +939,13 @@ extension NativeTextViewCoordinator {
                 : 0
             let styledEnd = max(progressiveInitialRange(in: nsText).length, completedEnd)
             tableParagraphRanges = tableParagraphRanges.filter { $0.location < styledEnd }
+        }
+        if configuration.services.fencedCode != nil, let storage = textView.textStorage {
+            let renderedCode = parsed.codeBlockTokensWithIndices.compactMap { _, token in
+                storage.attribute(.renderedFencedCode, at: token.range.location, effectiveRange: nil) != nil
+                    ? token.range : nil
+            }
+            if !renderedCode.isEmpty { restyleParagraphs(renderedCode, in: textView) }
         }
         guard !tableParagraphRanges.isEmpty else { return [] }
         activeTokenIndices = activeTokenIndices(

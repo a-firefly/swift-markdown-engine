@@ -23,6 +23,7 @@ extension NSAttributedString.Key {
     /// NSValue(range:) — rendered image block's complete Markdown source range.
     /// Kept across collapsed and source-visible modes for hit testing and
     /// atomic keyboard interaction.
+    static let renderedFencedCode = NSAttributedString.Key("RenderedFencedCode")
     static let blockImageSourceRange = NSAttributedString.Key("BlockImageSourceRange")
     /// String — destination of a blocked remote image that may be loaded by
     /// an explicit user click without changing the host's global policy.
@@ -311,7 +312,8 @@ final class MarkdownTextLayoutFragment: NSTextLayoutFragment {
               let view = textLayoutManager?.textContainer?.textView as? NativeTextView else { return nil }
         // 从当前属性跨度读取边界；前文编辑后属性值中的旧偏移不再可靠。
         var sourceRange = NSRange()
-        guard ts.attribute(.codeBlockSourceRange, at: range.location, longestEffectiveRange: &sourceRange, in: NSRange(location: 0, length: ts.length)) != nil else { return nil }
+        guard ts.attribute(.renderedFencedCode, at: range.location, effectiveRange: nil) == nil,
+              ts.attribute(.codeBlockSourceRange, at: range.location, longestEffectiveRange: &sourceRange, in: NSRange(location: 0, length: ts.length)) != nil else { return nil }
         let radius = view.configuration.codeBlock.cornerRadius
         guard radius > 0 else { return nil }
         var height = layoutFragmentFrame.height
@@ -688,13 +690,9 @@ final class MarkdownTextLayoutFragment: NSTextLayoutFragment {
             imageRect.width >= BlockImageSelectionAppearance.borderWidth,
             imageRect.height >= BlockImageSelectionAppearance.borderWidth,
             let textView = textLayoutManager?.textContainer?.textView as? NativeTextView,
-            let sourceRangeValue = textStorage?.attribute(
-                .blockImageSourceRange,
-                at: sourceAttributeRange.location,
-                effectiveRange: nil
-            ) as? NSValue,
+            let sourceRange = textView.blockImageSourceRange(atInsertionIndex: sourceAttributeRange.location),
             BlockImageSelectionAppearance.isSelected(
-                sourceRange: sourceRangeValue.rangeValue,
+                sourceRange: sourceRange,
                 selectedBlockImageRange: textView.selectedBlockImageRange,
                 textSelection: textView.selectedRange()
             )

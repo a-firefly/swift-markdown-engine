@@ -25,11 +25,19 @@ public struct CodeBlockSelection: Identifiable, Sendable {
     /// pasteboard.
     public let code: String
 
-    public init(id: Int, rect: CGRect, language: String?, code: String) {
+    public let isRendered: Bool
+    public let renderDiagnostic: String?
+
+    public init(
+        id: Int, rect: CGRect, language: String?, code: String,
+        isRendered: Bool = false, renderDiagnostic: String? = nil
+    ) {
         self.id = id
         self.rect = rect
         self.language = language
         self.code = code
+        self.isRendered = isRendered
+        self.renderDiagnostic = renderDiagnostic
     }
 }
 

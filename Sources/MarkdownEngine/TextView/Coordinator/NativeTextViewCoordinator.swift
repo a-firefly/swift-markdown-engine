@@ -95,6 +95,7 @@ public final class NativeTextViewCoordinator: NSObject, NSTextViewDelegate {
     var isImageLayoutRefreshScheduled = false
     /// Requests owned by the current document's visible/prefetch range.
     /// Only these requests may be cancelled during scrolling or switching.
+    var fencedCodeTasks: [FencedCodeRenderRequest: Task<Void, Never>] = [:]
     var activeImageRequests: [String: EmbeddedImageRequest] = [:]
     var imageViewportUpdateWorkItem: DispatchWorkItem?
     weak var textView: NSTextView?

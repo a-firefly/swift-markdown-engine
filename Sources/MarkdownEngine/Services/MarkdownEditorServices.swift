@@ -300,6 +300,35 @@ public struct NoOpLatexRenderer: LatexRenderer {
     public func render(latex: String, fontSize: CGFloat, theme: MarkdownEditorTheme) -> LatexRenderResult? { nil }
 }
 
+// MARK: - Fenced Code Presentation
+
+public struct FencedCodeRenderRequest: Hashable, Sendable {
+    public let language: String
+    public let source: String
+
+    public init(language: String, source: String) {
+        self.language = language
+        self.source = source
+    }
+}
+
+public enum FencedCodePresentation: Sendable {
+    case image(NSImage, maximumHeight: CGFloat)
+    case source
+    case diagnostic(String)
+}
+
+/// A host can render selected languages without changing the Markdown grammar.
+@MainActor
+public protocol FencedCodeRenderer: Sendable {
+    func supports(language: String) -> Bool
+    /// A cheap cache lookup. A nil result keeps the original code visible.
+    func cachedPresentation(for request: FencedCodeRenderRequest) -> FencedCodePresentation?
+    /// Resolves one request and caches its result, including diagnostics.
+    /// The engine cancels work when it leaves the viewport or the document changes.
+    func preparePresentation(for request: FencedCodeRenderRequest) async
+}
+
 // MARK: - Event Bus
 
 /// Optional notification-name bridge that lets the editor communicate with
@@ -432,6 +461,7 @@ public struct MarkdownEditorServices: Sendable {
     public var images: any EmbeddedImageProvider
     public var syntaxHighlighter: any SyntaxHighlighter
     public var latex: any LatexRenderer
+    public var fencedCode: (any FencedCodeRenderer)?
     public var bus: MarkdownEditorBus
 
     public init(
@@ -439,12 +469,14 @@ public struct MarkdownEditorServices: Sendable {
         images: any EmbeddedImageProvider = NoOpEmbeddedImageProvider(),
         syntaxHighlighter: any SyntaxHighlighter = PlainTextSyntaxHighlighter(),
         latex: any LatexRenderer = NoOpLatexRenderer(),
+        fencedCode: (any FencedCodeRenderer)? = nil,
         bus: MarkdownEditorBus = .default
     ) {
         self.wikiLinks = wikiLinks
         self.images = images
         self.syntaxHighlighter = syntaxHighlighter
         self.latex = latex
+        self.fencedCode = fencedCode
         self.bus = bus
     }
 

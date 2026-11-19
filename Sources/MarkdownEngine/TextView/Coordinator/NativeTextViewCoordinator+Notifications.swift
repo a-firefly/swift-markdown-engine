@@ -141,7 +141,9 @@ extension NativeTextViewCoordinator {
     /// displaying its old fragment until another interaction triggers layout.
     /// Refresh on the next main-loop turn, after text storage has committed the
     /// new image attributes, and remeasure the managed document frame as well.
-    private func scheduleImageStateLayoutRefresh(for textView: NSTextView) {
+    func scheduleImageStateLayoutRefresh(
+        for textView: NSTextView, viewportAnchor: ProgressiveViewportAnchor? = nil
+    ) {
         guard !isImageLayoutRefreshScheduled else { return }
         isImageLayoutRefreshScheduled = true
         DispatchQueue.main.async { [weak self, weak textView] in
@@ -166,7 +168,13 @@ extension NativeTextViewCoordinator {
             } else {
                 layoutManager.ensureLayout(for: layoutManager.documentRange)
             }
+            if let viewportAnchor {
+                self.restoreProgressiveViewportAnchor(viewportAnchor, in: nativeTextView)
+            }
             layoutManager.textViewportLayoutController.layoutViewport()
+            if viewportAnchor != nil || self.configuration.services.fencedCode != nil {
+                self.updateCodeBlockSelection(textView: nativeTextView)
+            }
             nativeTextView.needsLayout = true
             nativeTextView.needsDisplay = true
             nativeTextView.superview?.needsDisplay = true

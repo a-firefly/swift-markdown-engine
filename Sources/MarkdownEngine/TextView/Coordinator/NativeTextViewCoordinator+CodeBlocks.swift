@@ -92,11 +92,26 @@ extension NativeTextViewCoordinator {
             boundingRect.origin.x = textView.frame.origin.x + textView.textContainerOrigin.x - scrollOffset.x
             boundingRect.size.width = textContainer.containerSize.width
 
+            let (request, diagnostic): (FencedCodeRenderRequest?, String?) = if let renderer = configuration.services.fencedCode {
+                MainActor.assumeIsolated {
+                    let request = MarkdownTokenizer.fencedCodeRequest(for: token, in: nsText, renderer: renderer)
+                    if let request, case let .diagnostic(message) = renderer.cachedPresentation(for: request) {
+                        return (request, message)
+                    }
+                    return (request, nil)
+                }
+            } else {
+                (nil, nil)
+            }
+            let rendered = textView.textStorage?.attribute(
+                .renderedFencedCode, at: token.range.location, effectiveRange: nil
+            ) != nil
             return CodeBlockSelection(
                 id: originalIndex,
                 rect: boundingRect,
-                language: MarkdownTokenizer.extractLanguage(from: token, in: textView.string),
-                code: nsText.substring(with: token.contentRange)
+                language: request?.language ?? MarkdownTokenizer.extractLanguage(from: token, in: textView.string),
+                code: request?.source ?? nsText.substring(with: token.contentRange),
+                isRendered: rendered, renderDiagnostic: diagnostic
             )
         }
 

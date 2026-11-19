@@ -30,6 +30,7 @@ extension MarkdownStyler {
         let imageEmbed: [IndexedToken]
         let imageLink: [IndexedToken]
         let table: [IndexedToken]
+        let fencedCode: [IndexedToken]
         let code: [MarkdownToken]   // codeBlock + inlineCode, for isInsideCodeBlock checks
     }
 
@@ -274,6 +275,7 @@ enum MarkdownStyler {
         // NSImage rendering reuses the existing, proven machinery.
         let imgT0 = DispatchTime.now().uptimeNanoseconds
         if includeRenderedBlocks {
+            result += styleFencedCode(ctx)
             result += styleBlockLatex(ctx)
             result += styleInlineLatex(ctx)
             result += styleImageEmbeds(ctx)
