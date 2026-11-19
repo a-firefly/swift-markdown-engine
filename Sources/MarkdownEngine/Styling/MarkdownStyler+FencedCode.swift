@@ -34,7 +34,13 @@ extension MarkdownStyler {
                       image.size.width > 0, image.size.height > 0 else { continue }
 
                 let availableWidth = max(1, effectiveContainerWidth(for: ctx) - 12)
-                let scale = min(1, availableWidth / image.size.width, maximumHeight / image.size.height)
+                let preferredWidth = renderer.preferredImageWidth(
+                    for: request, naturalWidth: image.size.width, availableWidth: availableWidth
+                )
+                let scale = min(
+                    min(availableWidth, preferredWidth) / image.size.width,
+                    maximumHeight / image.size.height
+                )
                 guard scale.isFinite, scale > 0 else { continue }
                 let bounds = CGRect(
                     x: 0, y: 0, width: image.size.width * scale, height: image.size.height * scale

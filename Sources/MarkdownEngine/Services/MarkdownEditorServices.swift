@@ -324,9 +324,22 @@ public protocol FencedCodeRenderer: Sendable {
     func supports(language: String) -> Bool
     /// A cheap cache lookup. A nil result keeps the original code visible.
     func cachedPresentation(for request: FencedCodeRenderRequest) -> FencedCodePresentation?
+    /// Returns the preferred display width in points. The engine still enforces
+    /// the available width and the presentation's maximum height.
+    func preferredImageWidth(
+        for request: FencedCodeRenderRequest, naturalWidth: CGFloat, availableWidth: CGFloat
+    ) -> CGFloat
     /// Resolves one request and caches its result, including diagnostics.
     /// The engine cancels work when it leaves the viewport or the document changes.
     func preparePresentation(for request: FencedCodeRenderRequest) async
+}
+
+public extension FencedCodeRenderer {
+    func preferredImageWidth(
+        for request: FencedCodeRenderRequest, naturalWidth: CGFloat, availableWidth: CGFloat
+    ) -> CGFloat {
+        naturalWidth
+    }
 }
 
 // MARK: - Event Bus
