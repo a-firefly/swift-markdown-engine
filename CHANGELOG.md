@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- 新增跟随正文宽度的 GFM 表格样式，极窄时纵向展示，高表按绘制范围渲染并限制排版缓存开销。
+
 ### mdnote 0.14.0 同步候选
 
 - 合并上游 `0.14.0`（`5ed9dd8`），保留本地 AST、Presentation、图片、查找和文档隔离。

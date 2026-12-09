@@ -828,6 +828,17 @@ public struct BlockquoteStyle: Sendable {
 /// Visual metrics and semantic colors for rendered GFM tables. Optional
 /// colors preserve the upstream theme-derived appearance.
 public struct TableStyle: Sendable {
+    /// 控制 GFM 表格的宽度、分隔线与空间不足时的呈现方式。
+    public enum Layout: String, Sendable {
+        /// 按内容宽度排版并绘制网格，可用宽度不足时允许表格横向滚动。
+        case naturalWidth
+        /// 铺满正文宽度，采用透明背景和行间横线。放不下所有列时按数据行纵向展示。
+        /// 此布局根据正文字号计算最小列宽，并忽略 `headerBackgroundColor` 和 `minimumColumnContentWidth`。
+        case bodyWidth
+    }
+
+    /// 表格的布局。默认采用 ``Layout/naturalWidth``。
+    public var layout: Layout
     public var textColor: NSColor?
     public var headerTextColor: NSColor?
     public var borderColor: NSColor?
@@ -848,8 +859,10 @@ public struct TableStyle: Sendable {
         cellVerticalPadding: CGFloat = 6,
         borderWidth: CGFloat = 1,
         minimumColumnContentWidth: CGFloat = 16,
-        paragraphSpacingFactor: CGFloat = 0.5
+        paragraphSpacingFactor: CGFloat = 0.5,
+        layout: Layout = .naturalWidth
     ) {
+        self.layout = layout
         self.textColor = textColor
         self.headerTextColor = headerTextColor
         self.borderColor = borderColor

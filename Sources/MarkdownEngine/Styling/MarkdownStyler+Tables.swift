@@ -34,6 +34,14 @@ extension MarkdownStyler {
         return cache
     }()
 
+    private static let bodyWidthTableCache: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        // 等宽表缓存文本、属性和绘制几何。缩放会为同一份源码产生多条缓存记录。
+        cache.countLimit = 2048
+        cache.totalCostLimit = 16 * 1024 * 1024
+        return cache
+    }()
+
     /// Pixel-level fingerprint of a theme color: its sRGB components resolved
     /// under `appearance`. NSColor descriptions are not sound identities —
     /// named dynamic colors describe by name only (two providers collide),
@@ -104,6 +112,7 @@ extension MarkdownStyler {
                 ?? "fallback-0.5:" + colorKey(theme.mutedText, under: appearance),
             style.headerBackgroundColor.map { "set:" + colorKey($0, under: appearance) }
                 ?? "fallback-0.08:" + colorKey(theme.mutedText, under: appearance),
+            style.layout.rawValue,
             "\(style.cellHorizontalPadding)",
             "\(style.cellVerticalPadding)",
             "\(style.borderWidth)",
@@ -185,7 +194,9 @@ extension MarkdownStyler {
         let key = (themeKeyPrefix(ctx: ctx, appearance: appearance)
             + "|t\(tableStyleKey(ctx: ctx, appearance: appearance))"
             + "|x\(extensionKey)|w\(widthKey)|" + source) as NSString
-        if let cached = tableImageCache.object(forKey: key) {
+        let usesBodyWidth = ctx.configuration.table.layout == .bodyWidth
+        let cache = usesBodyWidth ? bodyWidthTableCache : tableImageCache
+        if let cached = cache.object(forKey: key) {
             return (cached, false)
         }
         let image = renderTable(
@@ -199,7 +210,16 @@ extension MarkdownStyler {
             extensions: ctx.configuration.extensions,
             style: ctx.configuration.table
         )
-        tableImageCache.setObject(image, forKey: key)
+        if usesBodyWidth {
+            // 按最窄布局估算同一行中为标签和值保留的属性字符串和坐标。
+            let cellCount = parsed.header.count * (1 + 2 * parsed.rows.count)
+            let estimatedCost = source.utf8.count * 4 + cellCount * 512
+            if estimatedCost <= cache.totalCostLimit {
+                cache.setObject(image, forKey: key, cost: estimatedCost)
+            }
+        } else {
+            cache.setObject(image, forKey: key)
+        }
         return (image, true)
     }
 
@@ -273,9 +293,7 @@ extension MarkdownStyler {
             // See renderTable: resolve table colors under the text view's real appearance.
             let renderAppearance = ctx.layoutBridge?.firstTextContainer?.textView?.effectiveAppearance
                 ?? NSApp.effectiveAppearance
-            // Cells wrap to the container width (Obsidian-style); the render
-            // only exceeds it when the per-column floors genuinely don't fit,
-            // in which case the scrollable overlay below takes over.
+            // 正文等宽表格在窄栏中改为纵向展示，按自然宽度排版的表格仍可横向滚动。
             let containerWidth = effectiveContainerWidth(for: ctx)
             let (image, rendered) = tableImage(
                 for: source,
@@ -294,16 +312,13 @@ extension MarkdownStyler {
                 image.size.width.ulp,
                 containerWidth.ulp
             ) * 8
-            let isWide = image.size.width - containerWidth > widthEpsilon
-            let computedSourceID = stableTableSourceID(
-                for: source,
-                occurrenceIndex: occurrenceIndex
-            )
+            let isWide = ctx.configuration.table.layout == .naturalWidth
+                && image.size.width - containerWidth > widthEpsilon
             let mode: RenderedStandaloneBlockMode = isWide
                 ? .collapsedSourceScrollable(
                     markerTexts: [],
                     displayWidth: containerWidth,
-                    sourceID: computedSourceID
+                    sourceID: stableTableSourceID(for: source, occurrenceIndex: occurrenceIndex)
                 )
                 : .collapsedSource(markerTexts: [])
             _ = appendRenderedStandaloneBlock(
@@ -579,6 +594,14 @@ extension MarkdownStyler {
             }
         }
 
+        if style.layout == .bodyWidth {
+            return renderBodyWidthTable(
+                table: table, header: headerCells, rows: bodyCells, baseFont: baseFont,
+                headerTextColor: headerTextColor, separatorColor: borderColor,
+                width: availableWidth, style: style
+            )
+        }
+
         // CSS automatic table layout (W3C 17.5.2.2), which is what browser-based
         // editors like Obsidian get for free: each column has a MAXIMUM width
         // (content on one line) and a MINIMUM width (MCW — content may wrap but
@@ -609,17 +632,8 @@ extension MarkdownStyler {
         }
         var maxWidths = [CGFloat](repeating: minColumnContentWidth, count: columnCount)
         var minWidths = [CGFloat](repeating: minColumnContentWidth, count: columnCount)
-        // `size()` lays a cell out as ONE line, so a cell broken by `<br>`
-        // would report the sum of its lines as its natural width.
-        func naturalWidth(_ cell: NSAttributedString) -> CGFloat {
-            guard cell.string.contains("\n") else { return ceil(cell.size().width) }
-            return ceil(cell.boundingRect(
-                with: NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude),
-                options: [.usesLineFragmentOrigin]
-            ).width)
-        }
         func considerCell(_ cell: NSAttributedString, col: Int) {
-            maxWidths[col] = max(maxWidths[col], naturalWidth(cell))
+            maxWidths[col] = max(maxWidths[col], tableCellNaturalWidth(cell))
             minWidths[col] = max(minWidths[col], widestUnbreakableSegment(cell))
         }
         for (i, cell) in headerCells.enumerated() where i < columnCount {

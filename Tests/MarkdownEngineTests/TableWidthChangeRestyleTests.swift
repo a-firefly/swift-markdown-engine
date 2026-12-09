@@ -79,7 +79,8 @@ struct TableWidthChangeRestyleTests {
             source requestedSource: String? = nil,
             horizontalTextInset: CGFloat = 0,
             readingWidth: CGFloat? = nil,
-            rendersTablesDuringLiveResize: Bool = true
+            rendersTablesDuringLiveResize: Bool = true,
+            tableLayout: MarkdownEngine.TableStyle.Layout = .naturalWidth
         ) throws {
             _ = NSApplication.shared
             let source = requestedSource ?? TableWidthChangeRestyleTests.wrappingTable
@@ -102,6 +103,7 @@ struct TableWidthChangeRestyleTests {
             )
             configuration.readingWidth = readingWidth
             configuration.rendersTablesDuringLiveResize = rendersTablesDuringLiveResize
+            configuration.table.layout = tableLayout
             if let readingWidth {
                 textContainer.widthTracksTextView = false
                 textContainer.size = NSSize(
@@ -938,6 +940,45 @@ struct TableWidthChangeRestyleTests {
         Harness.drain(mode: .eventTracking, duration: 0.03)
 
         #expect(Harness.visibleWideTable(in: harness.textView) == nil)
+    }
+
+    @Test("缩窄正文时表格纵向展开，拉宽后恢复且源码与选区保留")
+    func bodyWidthTableTransitionsWithoutHorizontalScrolling() throws {
+        let source = """
+            # 表格与正文
+
+            | 名称 | 内容 | 内容 |  | 类型 | 备注 | 状态 | 编号 |
+            | :--- | :---: | ---: | --- | --- | --- | --- | --- |
+            | 条目 | 第一行<br>第二行 | 较长内容 |  | 示例 | 备注信息 | 完成 | 123 |
+            | 条目 | 更多内容 | 文本 | 未命名单元格 | 示例 | 另一条备注 | 草稿 | 456 |
+
+            表格之后的正文。
+            """
+        let harness = try Harness(source: source, horizontalTextInset: 48, tableLayout: .bodyWidth)
+        defer { harness.close() }
+
+        let selection = NSRange(location: 2, length: 2)
+        harness.textView.setSelectedRange(selection)
+        let initial = try #require(Harness.renderedTable(in: harness.textView))
+
+        try harness.resizeDocumentContainer(to: 360.25)
+        Harness.drain(mode: .default, duration: 0.03)
+        let stacked = try #require(Harness.renderedTable(in: harness.textView))
+        #expect(abs(stacked.bounds.width - 264.25) < 0.01)
+        #expect(stacked.bounds.height > initial.bounds.height * 2)
+        #expect(initial.image !== stacked.image)
+        #expect(harness.textView.wideTableOverlays.isEmpty)
+        #expect(harness.textView.string == source)
+        #expect(harness.textView.selectedRange() == selection)
+
+        try harness.resizeDocumentContainer(to: 900)
+        Harness.drain(mode: .default, duration: 0.03)
+        let restored = try #require(Harness.renderedTable(in: harness.textView))
+        #expect(restored.bounds == initial.bounds)
+        #expect(restored.image === initial.image)
+        #expect(harness.textView.wideTableOverlays.isEmpty)
+        #expect(harness.textView.string == source)
+        #expect(harness.textView.selectedRange() == selection)
     }
 
     @Test("Rapid width writes coalesce to the latest width per run-loop turn")

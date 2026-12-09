@@ -672,7 +672,11 @@ final class MarkdownTextLayoutFragment: NSTextLayoutFragment {
                                   y: pos.baselineY + descent - imageBounds.height,
                                   width: imageBounds.width, height: imageBounds.height)
             }
-            image.draw(in: drawRect)
+            if let table = image.representations.first as? BodyWidthTableImageRepresentation {
+                table.drawClipped(in: drawRect, context: context)
+            } else {
+                image.draw(in: drawRect)
+            }
             if isBlock {
                 drawBlockImageSelectionBorder(
                     sourceAttributeRange: attrRange,
