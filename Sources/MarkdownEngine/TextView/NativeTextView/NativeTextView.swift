@@ -16,7 +16,7 @@
 import AppKit
 import UniformTypeIdentifiers
 
-final class NativeTextView: NSTextView {
+class NativeTextView: NSTextView {
     struct PendingWikiLinkMouseActivation {
         let target: WikiLinkActivationTarget
         let displayRange: NSRange
@@ -39,6 +39,7 @@ final class NativeTextView: NSTextView {
     /// 否则源码行滚出屏幕后 TextKit 会回收仍承载可见图片的布局片段。
     var blockImageViewportOverscan: CGFloat = 0
     var viewportLayoutDelegateProxy: MarkdownViewportLayoutDelegate?
+    var onViewportDidLayout: (() -> Void)?
     // Set by clickedOnLink during a mouseDown: did the delegate fire (so
     // mouseDown can re-dispatch a click AppKit dropped), and did it navigate
     // (so the pre-click caret is restored — a link click isn't caret placement).

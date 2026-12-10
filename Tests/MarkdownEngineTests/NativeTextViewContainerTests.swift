@@ -28,7 +28,7 @@ struct NativeTextViewContainerTests {
         readingWidth: CGFloat? = nil
     ) -> Stack {
         let scrollView = ClampedScrollView(frame: NSRect(origin: .zero, size: viewport))
-        let textView = NativeTextView(frame: .zero)
+        let textView = NativeTextView.makeEditorTextView()
         var config = MarkdownEditorConfiguration.default
         config.readingWidth = readingWidth
         textView.configuration = config
@@ -171,7 +171,16 @@ struct NativeTextViewContainerTests {
         stack.textView.recalcOverscroll(for: stack.scrollView)
 
         let controller = layoutManager.textViewportLayoutController
+        #if compiler(>=6.4)
+        if #available(macOS 27.0, *) {
+            #expect(controller.delegate === stack.textView)
+        }
+        #endif
+
+        var didLayout = false
+        stack.textView.onViewportDidLayout = { didLayout = true }
         controller.layoutViewport()
+        #expect(didLayout)
         let initialRange = try #require(controller.viewportRange)
         let initialLocation = contentStorage.offset(
             from: contentStorage.documentRange.location,

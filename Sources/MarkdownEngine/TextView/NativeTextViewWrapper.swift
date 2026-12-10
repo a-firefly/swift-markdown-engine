@@ -300,7 +300,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         )
 
         // Let NSTextView auto-initialize its own TextKit 2 stack via init(frame:).
-        let textView = NativeTextView(frame: .zero)
+        let textView = NativeTextView.makeEditorTextView()
         textView.requiresUserInteractionForFocus = viewFirst
         if viewFirst {
             textView.requireUserInteractionBeforeEditing()
@@ -392,7 +392,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         container.addSubview(textView)
         scrollView.documentView = container
         textView.installMarkdownViewportLayoutDelegate()
-        textView.viewportLayoutDelegateProxy?.onDidLayout = {
+        textView.onViewportDidLayout = {
             [weak coordinator = context.coordinator] in
             coordinator?.scheduleActiveOutlineUpdate()
         }
@@ -968,7 +968,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         coordinator.wikiLinkActivationDispatcher.cancelPending()
         coordinator.cancelOutlineNavigation()
         nsView.nativeTextView?.clearWikiLinkHover()
-        nsView.nativeTextView?.viewportLayoutDelegateProxy?.onDidLayout = nil
+        nsView.nativeTextView?.onViewportDidLayout = nil
         coordinator.onWikiLinkHover = nil
         coordinator.onOutlineChange = nil
         coordinator.onActiveOutlineAnchorChange = nil

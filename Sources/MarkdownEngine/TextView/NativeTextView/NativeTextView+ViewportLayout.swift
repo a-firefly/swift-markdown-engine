@@ -20,12 +20,11 @@ enum BlockImageViewportGeometry {
     }
 }
 
-/// NSTextView 本身是 TextKit 2 的默认视口代理。这里保留并转发其渲染表面配置，
+/// 旧版 AppKit 未公开 NSTextView 的视口回调。这里保留并转发其渲染表面配置，
 /// 只扩展布局视口的上边界，避免承载大图的源码片段过早离开活动范围。
 final class MarkdownViewportLayoutDelegate: NSObject, NSTextViewportLayoutControllerDelegate {
     weak var originalDelegate: (any NSTextViewportLayoutControllerDelegate)?
     weak var textView: NativeTextView?
-    var onDidLayout: (() -> Void)?
 
     init(
         originalDelegate: (any NSTextViewportLayoutControllerDelegate)?,
@@ -71,12 +70,46 @@ final class MarkdownViewportLayoutDelegate: NSObject, NSTextViewportLayoutContro
         originalDelegate?.textViewportLayoutControllerDidLayout?(
             textViewportLayoutController
         )
-        onDidLayout?()
+        textView?.onViewportDidLayout?()
     }
 }
 
+#if compiler(>=6.4)
+@available(macOS 27.0, *)
+final class NativeViewportTextView: NativeTextView {
+    override func viewportBounds(
+        for textViewportLayoutController: NSTextViewportLayoutController
+    ) -> CGRect {
+        BlockImageViewportGeometry.expandedViewport(
+            super.viewportBounds(for: textViewportLayoutController),
+            overscan: blockImageViewportOverscan
+        )
+    }
+
+    override func textViewportLayoutControllerDidLayout(
+        _ textViewportLayoutController: NSTextViewportLayoutController
+    ) {
+        super.textViewportLayoutControllerDidLayout(textViewportLayoutController)
+        onViewportDidLayout?()
+    }
+}
+#endif
+
 extension NativeTextView {
+    static func makeEditorTextView() -> NativeTextView {
+        #if compiler(>=6.4)
+        if #available(macOS 27.0, *) {
+            return NativeViewportTextView(frame: .zero)
+        }
+        #endif
+        return NativeTextView(frame: .zero)
+    }
+
     func installMarkdownViewportLayoutDelegate() {
+        #if compiler(>=6.4)
+        // AppKit 负责配置渲染表面及维护其缓存，保留 NSTextView 自身的视口代理。
+        if #available(macOS 27.0, *), self is NativeViewportTextView { return }
+        #endif
         guard let controller = textLayoutManager?.textViewportLayoutController,
               !(controller.delegate is MarkdownViewportLayoutDelegate) else { return }
         let proxy = MarkdownViewportLayoutDelegate(
