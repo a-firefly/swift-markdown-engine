@@ -11,7 +11,8 @@
 //
 //  Toggle: set the env var MD_PERF=0 in the run scheme to silence.
 //  Note-load timing uses MD_NOTE_LOAD_PERF=0 as an independent toggle.
-//  Debug-only — the whole thing compiles out in Release.
+//  发布构建默认关闭。Release 基准可用编译标志 MDE_UPGRADE_TRACE 和同名
+//  环境变量启用阶段采样。
 //  Remove before shipping (this file + the `PerfTrace.` call sites).
 //
 
@@ -27,6 +28,10 @@ enum PerfTrace {
     /// on every 64th keystroke — periodic spikes that pollute the PERF
     /// numbers — so they stay off unless explicitly requested.
     static let verifyEnabled = ProcessInfo.processInfo.environment["MD_PERF_VERIFY"] == "1"
+#elseif MDE_UPGRADE_TRACE
+    static let enabled = ProcessInfo.processInfo.environment["MDE_UPGRADE_TRACE"] == "1"
+    static let noteLoadEnabled = false
+    static let verifyEnabled = false
 #else
     static let enabled = false
     static let noteLoadEnabled = false

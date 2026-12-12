@@ -81,13 +81,19 @@ struct MarkdownHTMLRendererTests {
     // real anchor for everything the editor shows as a link.
 
     @Test("bare URLs and emails autolink — mid-sentence, query escaping, scheme-less, mailto")
-    func bareURLAutolink() {
+    func bareURLAutolink() throws {
         #expect(html("https://example.com")
             == "<p><a href=\"https://example.com\">https://example.com</a></p>")
         #expect(html("see https://example.com/a?b=1&c=2 now")
             == "<p>see <a href=\"https://example.com/a?b=1&amp;c=2\">https://example.com/a?b=1&amp;c=2</a> now</p>")
-        #expect(html("www.example.com")
-            == "<p><a href=\"http://www.example.com\">www.example.com</a></p>")
+        // 富文本和编辑器使用同一系统数据检测器，未指定协议的链接应遵循系统结果。
+        let bare = "www.example.com"
+        let detector = try NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+        let url = try #require(detector.firstMatch(
+            in: bare, range: NSRange(location: 0, length: bare.utf16.count)
+        )?.url)
+        #expect(url.host == bare)
+        #expect(html(bare) == "<p><a href=\"\(url.absoluteString)\">\(bare)</a></p>")
         #expect(html("mail me@example.com")
             == "<p>mail <a href=\"mailto:me@example.com\">me@example.com</a></p>")
     }

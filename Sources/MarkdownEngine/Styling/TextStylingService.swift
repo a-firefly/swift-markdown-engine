@@ -158,6 +158,34 @@ struct TextStylingService {
         }
         let styleMs = Double(DispatchTime.now().uptimeNanoseconds - styleT0) / 1_000_000
 
+        var baseAttributes: [NSAttributedString.Key: Any] = [
+            .font: baseFont,
+            .foregroundColor: configuration.theme.bodyText,
+            .paragraphStyle: paragraphStyle,
+        ]
+        if baseBaselineOffset != 0 {
+            baseAttributes[.baselineOffset] = baseBaselineOffset
+        }
+        let nativeTextView = textView as? NativeTextView
+        func updateInteractionPresentation() {
+            if let nativeTextView, let resolvedPresentation {
+                nativeTextView.applyInteractionPresentation(
+                    resolvedPresentation,
+                    documentLength: textView.textStorage?.length ?? (text as NSString).length
+                )
+            }
+        }
+        // 普通文本输入已由 TextKit 更新布局。若作用段内已是完全相同的正文属性，
+        // 跳过重复写入，避免因此触发从文首重新确认可视段落布局。
+        if case .all = content, styledRanges.isEmpty,
+           hasBaseAttributes(baseAttributes, in: paragraphs, storage: textView.textStorage) {
+            updateInteractionPresentation()
+            textView.setNeedsDisplay(textView.visibleRect)
+            nativeTextView?.refreshViewportRenderingSurfaces()
+            PerfTrace.note { "  restyle unchanged base attributes (paras=\(paragraphs.count))" }
+            return []
+        }
+
         let spellT0 = DispatchTime.now().uptimeNanoseconds
         let spellingDisabledRanges = styledRanges.compactMap { (range, attrs) -> NSRange? in
             attrs[.spellingState] as? Int == 0 ? range : nil
@@ -174,14 +202,6 @@ struct TextStylingService {
         }
         let spellMs = Double(DispatchTime.now().uptimeNanoseconds - spellT0) / 1_000_000
         let attrT0 = DispatchTime.now().uptimeNanoseconds
-        var baseAttributes: [NSAttributedString.Key: Any] = [
-            .font: baseFont,
-            .foregroundColor: configuration.theme.bodyText,
-            .paragraphStyle: paragraphStyle,
-        ]
-        if baseBaselineOffset != 0 {
-            baseAttributes[.baselineOffset] = baseBaselineOffset
-        }
         applyStyledRanges(
             styledRanges,
             paragraphs: paragraphs,
@@ -189,21 +209,35 @@ struct TextStylingService {
             to: textView.textStorage
         )
         textView.textStorage?.endEditing()
-        if let nativeTextView = textView as? NativeTextView,
-           let resolvedPresentation {
-            nativeTextView.applyInteractionPresentation(
-                resolvedPresentation,
-                documentLength: (textView.string as NSString).length
-            )
-        }
+        updateInteractionPresentation()
         let attrMs = Double(DispatchTime.now().uptimeNanoseconds - attrT0) / 1_000_000
-        // No ensureLayout here:
         let evlT0 = DispatchTime.now().uptimeNanoseconds
         textView.setNeedsDisplay(textView.visibleRect)
-        (textView as? NativeTextView)?.ensureVisibleLayout()
+        nativeTextView?.ensureVisibleLayout()
         let evlMs = Double(DispatchTime.now().uptimeNanoseconds - evlT0) / 1_000_000
         PerfTrace.note { "  restyle split: styleAttrs=\(String(format: "%.2f", styleMs))ms spell=\(String(format: "%.2f", spellMs))ms attrApply(paras=\(paragraphs.count))=\(String(format: "%.2f", attrMs))ms ensureVisLayout=\(String(format: "%.2f", evlMs))ms" }
         return wideTableAnchorRanges
+    }
+
+    private static func hasBaseAttributes(
+        _ attributes: [NSAttributedString.Key: Any],
+        in paragraphs: [NSRange],
+        storage: NSAttributedString?
+    ) -> Bool {
+        guard let storage else { return false }
+        let expected = NSDictionary(dictionary: attributes)
+        for paragraph in paragraphs {
+            guard NSMaxRange(paragraph) <= storage.length else { return false }
+            var matches = true
+            storage.enumerateAttributes(in: paragraph, options: [.longestEffectiveRangeNotRequired]) { current, _, stop in
+                if !expected.isEqual(to: current) {
+                    matches = false
+                    stop.pointee = true
+                }
+            }
+            if !matches { return false }
+        }
+        return true
     }
 
     /// Lays the base attributes down per paragraph and paints the styled ranges over

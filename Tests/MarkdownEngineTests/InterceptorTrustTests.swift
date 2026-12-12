@@ -49,7 +49,10 @@ struct InterceptorTrustTests {
         tv.insertText("x", replacementRange: NSRange(location: 5, length: 0))
 
         #expect(tv.string == "hellox")
+        #expect(coord.lastComputedStorage == "hellox")
+#if DEBUG
         #expect(coord.debugLastEditWasTrusted == true)
+#endif
     }
 
     @Test func arrowSubstitutionStaysTrusted() {
@@ -60,6 +63,8 @@ struct InterceptorTrustTests {
 
         #expect(tv.string == "abc → def")
         #expect(coord.lastComputedStorage == "abc → def")
+#if DEBUG
         #expect(coord.debugLastEditWasTrusted == true)
+#endif
     }
 }

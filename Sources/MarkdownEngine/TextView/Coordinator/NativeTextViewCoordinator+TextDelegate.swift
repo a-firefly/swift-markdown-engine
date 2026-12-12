@@ -595,7 +595,12 @@ extension NativeTextViewCoordinator {
             }
         }
 
-        PerfTrace.measure("restyle") { restyleTextView(tv, paragraphCandidates: effectiveParagraphCandidates, tokens: tokens, classified: parsed.classified, blocks: parsed.blocks) }
+        PerfTrace.measure("restyle") {
+            restyleTextView(
+                tv, paragraphCandidates: effectiveParagraphCandidates, tokens: tokens,
+                classified: parsed.classified, blocks: parsed.blocks, sourceText: docString
+            )
+        }
         PerfTrace.measure("codeSel") { updateCodeBlockSelection(textView: tv, parsed: parsed) }
         if configuration.services.fencedCode != nil {
             scheduleImageViewportUpdate(in: tv)

@@ -83,6 +83,47 @@ private func tiled(count: Int, size: Int) -> [NSRange] {
 @Suite("restyle apply")
 struct RestyleApplyEquivalenceTests {
 
+    @MainActor
+    @Test("局部中文编辑与完整重算一致，语法移除后清理旧样式")
+    func unchangedPlainStylingMatchesFullRestyle() throws {
+        let source = "中文 e\u{301}\n\n**样式**\n"
+        let edited = "中文 e\u{301}字\n\n样式\n"
+        let configuration = MdnoteStyleSheet.default.editorConfiguration()
+        let (font, style) = TextStylingService.makeBaseFontAndStyle(
+            fontName: "SF Pro Text", fontSize: 15, layoutBridge: nil, configuration: configuration
+        )
+        func restyle(_ view: NSTextView, ranges: [NSRange]) {
+            TextStylingService.restyle(
+                textView: view, layoutBridge: nil, paragraphCandidates: ranges,
+                baseFont: font, paragraphStyle: style, caretLocation: -1, selection: nil,
+                activeTokenIndices: [], wikiLinkIDProvider: { _ in nil }, configuration: configuration
+            )
+        }
+        let incremental = NSTextView()
+        let full = NSTextView()
+        incremental.string = source
+        let storage = try #require(incremental.textStorage)
+        restyle(incremental, ranges: [NSRange(location: 0, length: storage.length)])
+
+        let text = source as NSString
+        let emphasis = text.range(of: "**样式**")
+        storage.replaceCharacters(in: NSRange(location: NSMaxRange(emphasis) - 2, length: 2), with: "")
+        storage.replaceCharacters(in: NSRange(location: emphasis.location, length: 2), with: "")
+        let firstLineEnd = text.range(of: "\n").location
+        storage.replaceCharacters(in: NSRange(location: firstLineEnd, length: 0), with: "字")
+        let latest = edited as NSString
+        let scopes = [
+            latest.paragraphRange(for: NSRange(location: 0, length: 0)),
+            latest.paragraphRange(for: latest.range(of: "样式"))
+        ]
+        restyle(incremental, ranges: scopes)
+        full.string = edited
+        let expected = try #require(full.textStorage)
+        restyle(full, ranges: [NSRange(location: 0, length: expected.length)])
+        #expect(incremental.string == edited)
+        #expect(storage.isEqual(to: expected))
+    }
+
     @Test("A range spanning paragraph boundaries is clipped per paragraph")
     func spansBoundaries() {
         let text = String(repeating: "x", count: 120)

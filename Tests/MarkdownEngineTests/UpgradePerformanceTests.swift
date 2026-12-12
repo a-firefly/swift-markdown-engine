@@ -71,13 +71,36 @@ struct UpgradePerformanceTests {
             scrollTimes.append(milliseconds(scrollStart.duration(to: clock.now)))
             try await Task.sleep(for: .milliseconds(10))
         }
-        textView.setSelectedRange(NSRange(location: 5, length: 0))
-        var edits: [Double] = []
-        for _ in 0..<30 {
-            let editStart = clock.now
-            textView.insertText("字", replacementRange: textView.selectedRange())
-            edits.append(milliseconds(editStart.duration(to: clock.now)))
-            await Task.yield()
+        func insertSample(at location: Int) async -> [Double] {
+            // 持有独立的 UTF-8 快照。TextKit 暴露的 NSString 可能仍指向编辑中的存储。
+            let initial = String(decoding: Array(textView.string.utf8), as: UTF8.self) as NSString
+            textView.setSelectedRange(NSRange(location: location, length: 0))
+            var times: [Double] = []
+            for _ in 0..<30 {
+                let editStart = clock.now
+                textView.insertText("字", replacementRange: textView.selectedRange())
+                times.append(milliseconds(editStart.duration(to: clock.now)))
+                await Task.yield()
+            }
+            let expected = initial.replacingCharacters(
+                in: NSRange(location: location, length: 0),
+                with: String(repeating: "字", count: 30)
+            )
+            let actual = textView.string
+            let matches = actual == expected
+            #expect(matches, "位置 \(location)，预期 UTF-16 长度 \(expected.utf16.count)，实际 \(actual.utf16.count)")
+            return times
+        }
+        let edits = await insertSample(at: 5)
+        for (label, index) in [("middle", paragraphCount / 2), ("end", paragraphCount - 1)] {
+            let paragraph = index - index % 6
+            let marker = "第 \(paragraph) 段中文正文"
+            let range = (textView.string as NSString).range(of: marker)
+            // 小于六段的冒烟样本可能已经在文首插字，找不到原标记。
+            if range.location != NSNotFound {
+                let times = await insertSample(at: NSMaxRange(range))
+                print("UPGRADE_EDIT position=\(label) paragraphs=\(paragraphCount) p50_ms=\(percentile(times, 0.5)) p95_ms=\(percentile(times, 0.95))")
+            }
         }
         let switchStart = clock.now
         coordinator.rebuildTextStorageAndStyle(textView, from: "短文档", invalidateLayout: true)
@@ -87,7 +110,8 @@ struct UpgradePerformanceTests {
             textView, from: source, invalidateLayout: true, performanceDocumentID: "upgrade-benchmark"
         )
         let returnFirstScreen = milliseconds(returnStart.duration(to: clock.now))
-        while coordinator.progressiveStyleSession != nil, clock.now < deadline {
+        let returnDeadline = clock.now + .seconds(120)
+        while coordinator.progressiveStyleSession != nil, clock.now < returnDeadline {
             try await Task.sleep(for: .milliseconds(10))
         }
         let initialRSS = residentBytes()
