@@ -238,6 +238,8 @@ extension NativeTextView {
             characterIndexForInsertion(at: dropPoint),
             (string as NSString).length
         )
+        imageDropLocation = location
+        defer { imageDropLocation = nil }
         let markdowns = onDropFiles(fileURLs)
         insertBlockEmbeds(
             markdowns,
@@ -330,5 +332,32 @@ extension NativeTextView {
             searchRange = r.upperBound..<html.endIndex
         }
         return count
+    }
+}
+
+/// 在同步粘贴、拖放或文件选择时捕获插入位置，异步导入后仍由原编辑器执行撤销操作。
+@MainActor
+public final class MarkdownImageInsertionTarget {
+    weak var textView: NativeTextView?
+
+    public init() {}
+
+    public func capture() -> (@MainActor ([String]) -> Bool)? {
+        guard let view = textView, view.isEditable, !view.hasMarkedText() else { return nil }
+        let documentID = (view.delegate as? NativeTextViewCoordinator)?.documentId
+        let selection = view.selectedRange()
+        let range = view.imageDropLocation.map { NSRange(location: $0, length: 0) } ?? selection
+        let original = view.string
+        guard range.location != NSNotFound, NSMaxRange(range) <= original.utf16.count else { return nil }
+        var consumed = false
+        return { [weak self, weak view] markdowns in
+            guard !consumed, let view, self?.textView === view,
+                  (view.delegate as? NativeTextViewCoordinator)?.documentId == documentID,
+                  view.isEditable, !view.hasMarkedText(), view.selectedRange() == selection,
+                  view.string.utf8.elementsEqual(original.utf8) else { return false }
+            consumed = true
+            view.insertBlockEmbeds(markdowns, replacementRange: range, actionName: "插入图片")
+            return view.string != original
+        }
     }
 }

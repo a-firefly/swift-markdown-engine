@@ -59,4 +59,31 @@ struct ImageDropTests {
 
         #expect(textView.string == "unchanged")
     }
+
+    @Test("异步导入只允许原视图与原选区在原落点插入一次")
+    func deferredDrop() throws {
+        let view = NativeTextView(frame: .zero)
+        view.isEditable = true
+        view.string = "甲乙"
+        view.setSelectedRange(NSRange(location: 0, length: 0))
+        let target = MarkdownImageInsertionTarget()
+        target.textView = view
+        view.imageDropLocation = 1
+        let insert = try #require(target.capture())
+        view.imageDropLocation = nil
+        #expect(insert(["![图](a.png)", "![图](b.png)"]))
+        #expect(view.string == "甲\n![图](a.png)\n![图](b.png)\n乙")
+        #expect(!insert(["重复"]))
+        view.setSelectedRange(NSRange(location: 1, length: 0))
+        let changed = try #require(target.capture())
+        view.setSelectedRange(NSRange(location: 0, length: 0))
+        #expect(!changed(["选区已改变"]))
+        let edited = try #require(target.capture())
+        view.string = "新正文"
+        #expect(!edited(["旧正文"]))
+        let detached = try #require(target.capture())
+        target.textView = nil
+        #expect(!detached(["已关闭"]))
+        #expect(view.string == "新正文")
+    }
 }

@@ -87,6 +87,14 @@ public final class NativeTextViewCoordinator: NSObject, NSTextViewDelegate {
     /// returns the current value, regardless of when state changed.
     var lastImageFingerprint: AnyHashable?
     var lastWikiFingerprint: AnyHashable?
+    // 滚动监听与当前视图同寿命，编辑器拆卸时独立于命令总线注销。
+    var viewportObservers: [NSObjectProtocol] = []
+
+    func removeViewportObservers() {
+        viewportObservers.forEach(NotificationCenter.default.removeObserver(_:))
+        viewportObservers.removeAll()
+    }
+
     private var busObservers: [NSObjectProtocol] = []
     private var registeredAppearanceObserverName: Notification.Name?
     private var registeredImageObserverName: Notification.Name?
@@ -651,7 +659,7 @@ public final class NativeTextViewCoordinator: NSObject, NSTextViewDelegate {
     //   - +WritingTools    — macOS 15+ Writing Tools session
 
     deinit {
-        imageViewportUpdateWorkItem?.cancel()
+        removeViewportObservers()
         cancelActiveImageRequests()
         NotificationCenter.default.removeObserver(self)
         busObservers.forEach(NotificationCenter.default.removeObserver(_:))

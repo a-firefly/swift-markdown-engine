@@ -65,6 +65,15 @@ class NativeTextView: NSTextView {
 
     // MARK: Editor wiring
     var onPasteImage: ((NSPasteboard) -> String?)?
+    weak var imageInsertionTarget: MarkdownImageInsertionTarget? {
+        didSet {
+            if oldValue !== imageInsertionTarget, oldValue?.textView === self {
+                oldValue?.textView = nil
+            }
+            imageInsertionTarget?.textView = self
+        }
+    }
+    var imageDropLocation: Int?
     var onDropFiles: (([URL]) -> [String])?
     /// Modifier flags for the key event currently being interpreted by AppKit.
     /// `NSApp.currentEvent` is not guaranteed to remain available when the

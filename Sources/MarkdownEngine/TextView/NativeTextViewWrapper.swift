@@ -86,6 +86,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
     /// Finder 文件拖放钩子。宿主负责校验和保存文件，并按输入顺序返回
     /// 每个成功项目的完整 Markdown 图片语法；引擎负责命中位置和一次插入。
     public var onDropFiles: (([URL]) -> [String])?
+    public var imageInsertionTarget: MarkdownImageInsertionTarget?
     /// Called when the built-in rendered-image context menu requests the
     /// original resource. The value is the image's Markdown destination;
     /// resolving and presenting it remains the host application's job.
@@ -197,6 +198,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         focusRequestID: UUID? = nil,
         onPasteImage: ((NSPasteboard) -> String?)? = nil,
         onDropFiles: (([URL]) -> [String])? = nil,
+        imageInsertionTarget: MarkdownImageInsertionTarget? = nil,
         onOpenImage: ((String) -> Void)? = nil,
         onRetryImage: ((String) -> Void)? = nil,
         onLoadImage: ((String) -> Void)? = nil,
@@ -235,6 +237,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         self.focusRequestID = focusRequestID
         self.onPasteImage = onPasteImage
         self.onDropFiles = onDropFiles
+        self.imageInsertionTarget = imageInsertionTarget
         self.onOpenImage = onOpenImage
         self.onRetryImage = onRetryImage
         self.onLoadImage = onLoadImage
@@ -362,6 +365,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         textView.isAutomaticDashSubstitutionEnabled = false
         textView.onPasteImage = onPasteImage
         textView.onDropFiles = onDropFiles
+        textView.imageInsertionTarget = imageInsertionTarget
         textView.registerForDraggedTypes([.fileURL])
         if #available(macOS 15.1, *) {
             // `.limited` = the Writing Tools popover panel; `.complete` = the inline
@@ -430,7 +434,10 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         }
         scrollView.contentView.postsBoundsChangedNotifications = true
         var lastObservedViewportWidth = scrollView.contentView.bounds.width
-        NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: scrollView.contentView, queue: nil) { _ in
+        let frameObserver = NotificationCenter.default.addObserver(
+            forName: NSView.frameDidChangeNotification, object: scrollView.contentView, queue: nil
+        ) { [weak scrollView, weak textView, weak coordinator = context.coordinator] _ in
+            guard let scrollView, let textView, let coordinator else { return }
             // Refresh code-block overlays only on real viewport width changes, not on TextKit height-only echoes during typing.
             let newWidth = scrollView.contentView.bounds.width
             if abs(newWidth - lastObservedViewportWidth) > 0.5 {
@@ -442,8 +449,8 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
                 if textView.configuration.readingWidth != nil {
                     textView.centerReadingColumn(forClipWidth: newWidth)
                 }
-                context.coordinator.didEnsureLayoutForCurrentDocument = false
-                context.coordinator.updateCodeBlockSelection(textView: textView)
+                coordinator.didEnsureLayoutForCurrentDocument = false
+                coordinator.updateCodeBlockSelection(textView: textView)
             }
             // Only react with overscroll recalc when the viewport itself resizes
             // (window resize). Without this guard, TextKit-induced frame changes echo
@@ -468,19 +475,23 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
             textView.recalcOverscroll(for: scrollView)
             scrollView.clampToInsets()
         }
-        NotificationCenter.default.addObserver(forName: NSView.boundsDidChangeNotification, object: scrollView.contentView, queue: nil) { _ in
+        let boundsObserver = NotificationCenter.default.addObserver(
+            forName: NSView.boundsDidChangeNotification, object: scrollView.contentView, queue: nil
+        ) { [weak scrollView, weak textView, weak coordinator = context.coordinator] _ in
+            guard let scrollView, let textView, let coordinator else { return }
             textView.clearWikiLinkHover()
             textView.refreshViewportRenderingSurfaces()
-            if context.coordinator.isWritingToolsActive {
-                context.coordinator.fixWritingToolsChildWindowIfNeeded(textView: textView)
+            if coordinator.isWritingToolsActive {
+                coordinator.fixWritingToolsChildWindowIfNeeded(textView: textView)
             }
             scrollView.clampToInsets()
-            context.coordinator.refreshActiveLinkCaretRect()
-            context.coordinator.updateCodeBlockSelection(textView: textView)
-            context.coordinator.scheduleImageViewportUpdate(in: textView)
-            context.coordinator.scheduleActiveOutlineUpdate()
+            coordinator.refreshActiveLinkCaretRect()
+            coordinator.updateCodeBlockSelection(textView: textView)
+            coordinator.scheduleImageViewportUpdate(in: textView)
+            coordinator.scheduleActiveOutlineUpdate()
             textView.updateWideTableOverlays()
         }
+        context.coordinator.viewportObservers = [frameObserver, boundsObserver]
         context.coordinator.scheduleImageViewportUpdate(in: textView)
         reconcileHeader(textView: textView, context: context)
         context.coordinator.scheduleFocusRequest(focusRequestID, in: textView)
@@ -601,6 +612,7 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
 
         textView.onPasteImage = onPasteImage
         textView.onDropFiles = onDropFiles
+        textView.imageInsertionTarget = imageInsertionTarget
         textView.isCursorExcluded = isCursorExcluded
         textView.setPlaceholder(placeholder)
         // Sync heightBehavior across all three layers (scroll view, text view,
@@ -962,11 +974,12 @@ public struct NativeTextViewWrapper: NSViewRepresentable {
         _ nsView: NSScrollView,
         coordinator: Coordinator
     ) {
+        coordinator.removeViewportObservers()
         coordinator.cancelProgressiveStyling()
-        coordinator.imageViewportUpdateWorkItem?.cancel()
         coordinator.cancelActiveImageRequests()
         coordinator.wikiLinkActivationDispatcher.cancelPending()
         coordinator.cancelOutlineNavigation()
+        nsView.nativeTextView?.imageInsertionTarget = nil
         nsView.nativeTextView?.clearWikiLinkHover()
         nsView.nativeTextView?.onViewportDidLayout = nil
         coordinator.onWikiLinkHover = nil

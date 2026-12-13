@@ -117,7 +117,7 @@ struct FlattenedRunsTests {
             (NSRange(location: 18, length: 10), [.foregroundColor: NSColor.red]),   // past the end
             (NSRange(location: 2, length: 4), [.foregroundColor: NSColor.blue])
         ]
-        let runs = MarkdownStyler.flattenedRuns(ranges, base: base, documentLength: 20)
+        let runs = MarkdownStyler.flattenedRuns(ranges, base: base, documentLength: text.utf16.count)
         #expect(runs.count == 1)
         #expect(runs[0].range == NSRange(location: 2, length: 4))
     }
